@@ -1,0 +1,184 @@
+import { h, icon, today, fmt, fmtLong, kw, norm, cmp, addDays, weekday, plural, debounce, uid } from './util.js';
+import { S, put, putAll, purge, purgeCustomer, local, info, matches, contactsOf, visitsOf, followupsOf, filesOf, filesOfVisit, sheetsOf, setting, VISIT_MODES, KINDS, territorySuggester, dupIndex } from './db.js';
+import { btn, act, field, input, select, choice, toggle, empty, territories, COLORS, progressive, pick, storeFiles, fileTile, confirm, dialog, toast } from './ui.js';
+import { go, render, onLeave } from './main.js';
+import { metaLine, itemsText } from './reports.js';
+import { customerZip, backupBanner } from './admin.js';
+
+export const back = (to, label = 'Zurück') => h('a.iconbtn', { href: '#' + to, 'aria-label': label }, icon('back'));
+export const top = (title, backTo, ...x) => h('div.top', {}, backTo && back(backTo), h('h1', {}, title), x);
+const F = { q: '', terr: '', klass: '', mode: '', status: '', sort: 'name' }; let loaded;
+const loadF = async () => { if (!loaded) { loaded = 1; F.terr = await local.get('terr') || ''; } if (F.terr && F.terr !== 'none' && !S.territories.has(F.terr)) F.terr = ''; };
+const inTerr = c => !F.terr || (F.terr === 'none' ? !c.territoryId : c.territoryId === F.terr);
+const terrChips = redraw => { const t = territories(); return t.length ? choice('Gebiet', [['', 'Alle Gebiete'], ...t.map(x => [x.id, x.name, x.color]), ['none', 'Ohne Gebiet']], F.terr, v => { F.terr = v; local.set('terr', v); redraw(); }, { cls: 'scroll' }) : null; };
+const stateText = c => { const i = info(c); return { overdue: ['overdue', `fällig seit ${fmt(i.due)}`], soon: ['soon', `fällig ${fmt(i.due)}`], ok: ['', `Besuch ${fmt(i.last)}`], none: ['', `Besuch ${fmt(i.last)}`], never: ['', 'kein Besuch erfasst'], inactive: ['', 'inaktiv'] }[i.status]; };
+const mapsLink = c => { const q = encodeURIComponent([c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')); return /iPad|iPhone|Mac/.test(navigator.userAgent) ? 'https://maps.apple.com/?daddr=' + q : 'https://www.google.com/maps/dir/?api=1&destination=' + q; };
+const tel = s => 'tel:' + String(s).replace(/[^\d+]/g, '').replace(/^49(?=\d{6,})/, '+49');
+
+/* ---------- Heute ---------- */
+export async function home() {
+  await loadF(); const t = today(), box = h('div.stack');
+  const vs = [...S.visits.values()].filter(v => v.date === t).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = await backupBanner();
+  const lists = h('div.cols');
+  const draw = () => {
+    const end = addDays(t, 7), fu = [...S.followups.values()].filter(f => !f.done && f.date <= end && S.customers.has(f.customerId) && inTerr(S.customers.get(f.customerId))).sort((a, b) => a.date.localeCompare(b.date));
+    const over = [...S.customers.values()].filter(c => inTerr(c) && info(c).status === 'overdue').length;
+    lists.replaceChildren(
+      h('section.panel', {}, h('h2', {}, 'Wiedervorlagen bis ' + fmt(end)), fu.length ? h('div', {}, fu.map(f => followRow(f, true))) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
+      h('section.panel.stack', {}, h('h2', {}, 'Heute erledigt'), vs.length ? h('div.list', {}, vs.map(v => { const c = S.customers.get(v.customerId); return h('a.line', { href: '#/besuch/' + v.id, style: { '--c': S.territories.get(c?.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c?.name || ''), h('small.muted', {}, [v.time, c?.city].filter(Boolean).join(' '))), h('span.state', {}, metaLine(v).split(':')[0])); })) : h('p.muted', {}, 'Noch kein Besuch erfasst.'),
+        over ? btn(plural(over, 'Kunde ist überfällig', 'Kunden sind überfällig'), 'bell', () => { Object.assign(F, { status: 'overdue', q: '', klass: '', mode: '', sort: 'due' }); go('/kunden'); }, 'wide') : null));
+  };
+  draw();
+  return h('div.stack', {}, h('div.top', {}, h('div', { style: { flex: 1 } }, h('h1', {}, fmtLong(t)), h('p.muted', {}, 'Kalenderwoche ' + kw(t)))), banner,
+    drafts.map(d => h('div.banner', {}, h('span', {}, h('b', {}, 'Angefangener Bericht: ' + S.customers.get(d.cid).name), h('small', {}, 'Deine Eingaben sind noch da.')), btn('Weiterschreiben', 'edit', () => go(d.vid ? '/besuch/' + d.vid : '/besuch/neu/' + d.cid)))),
+    h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')),
+    S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, btn('Excel-Liste einlesen', 'file', () => go('/import')), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
+    terrChips(draw), lists);
+}
+function followRow(f, name) {
+  const c = S.customers.get(f.customerId), late = f.date < today();
+  return h('div.item', {}, h('button.iconbtn', { type: 'button', 'aria-label': f.done ? 'Wieder öffnen' : 'Als erledigt markieren', title: 'Erledigt', onclick: act(async () => { await put('followups', { ...f, done: !f.done, doneAt: f.done ? '' : today() }); render(true); if (!f.done) toast('Wiedervorlage erledigt', 'Rückgängig', async () => { await put('followups', { id: f.id, done: false, doneAt: '' }); render(true); }); }) }, icon('check')),
+    h('span', {}, name && h('a', { href: '#/kunde/' + c.id }, h('b', {}, c.name)), h('small', { class: late && !f.done ? 'overdue' : 'muted' }, weekday(f.date) + ', ' + fmt(f.date)), f.text && h('div.pre', {}, f.text)),
+    h('button.iconbtn', { type: 'button', 'aria-label': 'Wiedervorlage bearbeiten', onclick: act(async () => { if (await followDialog(f.customerId, f)) render(true); }) }, icon('edit')));
+}
+export async function followDialog(customerId, f) {
+  const o = { date: addDays(today(), 7), text: '', ...f }, d = input(o, 'date', { type: 'date' });
+  const r = await dialog(f ? 'Wiedervorlage ändern' : 'Neue Wiedervorlage', h('div.stack', {}, field('Datum', d), h('div.choice', {}, [['1 Woche', 7], ['2 Wochen', 14], ['1 Monat', 30], ['3 Monate', 91]].map(([t, n]) => h('button', { type: 'button', onclick: () => { d.value = o.date = addDays(today(), n); } }, t))), field('Worum geht es?', input(o, 'text', { rows: 3 }))), [f ? ['Löschen', 'del', 'quiet danger'] : ['Abbrechen', false], ['Speichern', 'ok', 'primary']]);
+  if (r === 'del') { await purge([['followups', f.id]]); return true; }
+  if (r === 'ok') { if (!o.date) { toast('Bitte ein Datum wählen.'); return; } await put('followups', { done: false, ...o, customerId }); return true; }
+}
+
+/* ---------- Kundenliste ---------- */
+export async function customers() {
+  await loadF(); const list = h('div.list'), count = h('p.muted', { role: 'status' });
+  const draw = () => {
+    const w = norm(F.q).split(' ').filter(Boolean);
+    let r = [...S.customers.values()].filter(c => inTerr(c) && (!F.klass || (F.klass === '-' ? !c.klass : c.klass === F.klass)) && (!F.mode || c.visitMode === F.mode) && (F.status ? info(c).status === F.status : !c.inactive || w.length) && matches(c, w));
+    const by = { name: (a, b) => cmp(a.name, b.name), city: (a, b) => cmp(a.city || 'zz', b.city || 'zz') || cmp(a.name, b.name), zip: (a, b) => cmp(a.zip || 'z', b.zip || 'z'), due: (a, b) => (info(a).due || '9').localeCompare(info(b).due || '9'), last: (a, b) => (info(b).last || '').localeCompare(info(a).last || '') };
+    r.sort(by[F.sort]); count.textContent = plural(r.length, 'Kunde', 'Kunden');
+    if (!r.length) list.replaceChildren(empty(S.customers.size ? 'Kein Kunde passt zu dieser Auswahl.' : 'Noch keine Kunden angelegt.', S.customers.size ? btn('Auswahl zurücksetzen', 'x', () => { Object.assign(F, { q: '', terr: '', klass: '', mode: '', status: '' }); local.set('terr', ''); render(); }) : btn('Excel-Liste einlesen', 'file', () => go('/import'))));
+    else progressive(list, r, c => { const [k, t] = stateText(c); return h('a.line', { href: '#/kunde/' + c.id, style: { '--c': S.territories.get(c.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c.name), h('small.muted', {}, [[c.zip, c.city].filter(Boolean).join(' '), contactsOf(c.id)[0]?.name].filter(Boolean).join(', '))), h('span.state', { class: k }, t), c.klass ? h('span.klass', { title: 'Kundenklasse' }, c.klass) : null); });
+  };
+  const set = k => v => { F[k] = v; draw(); }, noT = [...S.customers.values()].filter(c => !c.territoryId).length;
+  draw();
+  return h('div.stack', {}, top('Kunden', null, btn('Neuer Kunde', 'plus', () => go('/kunde/neu'), 'primary')),
+    h('div.search', {}, icon('search'), h('input', { type: 'search', value: F.q, placeholder: 'Firma, Ort, PLZ, Ansprechpartner', 'aria-label': 'Kunden suchen', autocomplete: 'off', oninput: debounce(e => { F.q = e.target.value; draw(); }, 130) })), terrChips(draw),
+    h('div.grid2', { style: { 'grid-template-columns': 'repeat(auto-fit,minmax(150px,1fr))' } }, select([['', 'Alle Klassen'], ['A', 'Klasse A'], ['B', 'Klasse B'], ['C', 'Klasse C'], ['-', 'Ohne Klasse']], F.klass, set('klass'), 'Kundenklasse'), select([['', 'Alle Besuchsarten'], ...Object.entries(VISIT_MODES)], F.mode, set('mode'), 'Besuchsart'),
+      select([['', 'Jeder Status'], ['overdue', 'Überfällig'], ['soon', 'Bald fällig'], ['ok', 'Im Plan'], ['never', 'Kein Besuch erfasst'], ['inactive', 'Inaktiv']], F.status, set('status'), 'Status'), select([['name', 'Nach Name'], ['city', 'Nach Ort'], ['zip', 'Nach PLZ'], ['due', 'Nach Fälligkeit'], ['last', 'Zuletzt besucht']], F.sort, set('sort'), 'Sortierung')),
+    noT && S.territories.size && F.terr === 'none' ? btn(`Gebiete für ${plural(noT, 'Kunden', 'Kunden')} vorschlagen`, 'nav', () => go('/gebiete/vorschlaege')) : null, count, list);
+}
+
+/* ---------- Kundenkartei ---------- */
+let histFilter = '';
+export async function customer(id) {
+  const c = S.customers.get(id); if (!c) return h('div.panel.stack', {}, h('h1', {}, 'Diesen Kunden gibt es nicht mehr'), btn('Zu den Kunden', 'people', () => go('/kunden')));
+  const i = info(c), t = S.territories.get(c.territoryId), [sk, st] = stateText(c), adr = [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean), redraw = () => render(true);
+  const fact = (k, v) => v && h('div', {}, h('dt', {}, k), h('dd', {}, v)), link = (href, ic, tx) => h('a.btn', { href, target: href.startsWith('http') ? '_blank' : null, rel: 'noopener' }, icon(ic), tx);
+  const ks = contactsOf(id), fu = followupsOf(id), open = fu.filter(f => !f.done);
+  const phone = c.phone || ks.find(k => k.phone || k.mobile)?.phone || ks.find(k => k.mobile)?.mobile;
+  const addFiles = async (accept, kind) => {
+    const l = await pick(accept); if (!l.length) return; const o = { customerId: id, kind, date: today(), orderNo: '' };
+    if (kind !== 'foto') { const ok = await dialog(plural(l.length, 'Datei', 'Dateien') + ' ablegen', h('div.stack', {}, h('div.field', {}, h('span.lab', {}, 'Was ist das?'), choice('Art', ['datei', 'angebot', 'auftrag', 'foto'].map(k => [k, KINDS[k]]), o.kind, v => { o.kind = v; })), field('Datum', input(o, 'date', { type: 'date' })), field('Angebots- oder Auftragsnummer', input(o, 'orderNo', { inputmode: 'numeric' }))), [['Abbrechen', false], ['Ablegen', true, 'primary']]); if (!ok) return; }
+    const r = await storeFiles(l, { ...o, date: o.date || today() }); if (r.length) toast(plural(r.length, 'Datei abgelegt', 'Dateien abgelegt')); redraw();
+  };
+  const hist = h('div'), drawH = () => {
+    const ev = [...(histFilter && histFilter !== 'besuch' ? [] : visitsOf(id).map(v => ({ d: v.date + (v.time || ''), v }))), ...filesOf(id).filter(f => histFilter ? f.kind === histFilter : !f.visitId).map(f => ({ d: f.date, f }))].sort((a, b) => b.d.localeCompare(a.d));
+    if (!ev.length) return hist.replaceChildren(h('p.muted', { style: { padding: '14px 0' } }, 'Hier gibt es noch keine Einträge.'));
+    progressive(hist, ev, e => e.v ? visitEntry(e.v, redraw) : h('div.eintrag', {}, h('header', {}, h('b', {}, fmt(e.f.date)), h('span', {}, KINDS[e.f.kind], e.f.orderNo ? ' ' + e.f.orderNo : '')), h('div.files', {}, fileTile(e.f, redraw))), 25);
+  }; drawH();
+  return h('div.stack', {}, h('div.top', { style: { 'margin-bottom': 0 } }, back('/kunden', 'Zu den Kunden'), h('span', { style: { flex: 1 } }), btn('Bearbeiten', 'edit', () => go(`/kunde/${id}/bearbeiten`))),
+    h('article.kartei', { style: { '--c': t?.color || '#6b7488' } }, h('div.reiter', {}, t?.name || 'Ohne Gebiet'),
+      h('div.kopf', {}, h('div', {}, h('h1', {}, c.name), c.name2 && h('p', {}, c.name2), adr.map(a => h('p', {}, a))), c.klass && h('span.klass', { title: 'Kundenklasse ' + c.klass }, c.klass)),
+      h('dl.facts', {}, fact('Status', i.status === 'none' ? '' : h('span', { class: sk }, i.status === 'ok' ? 'im Plan, nächster Besuch bis ' + fmt(i.due) : st)), fact('Letzter Besuch', fmt(i.last)), fact('Besuchsrhythmus', i.weeks ? `alle ${i.weeks} Wochen` : ''), fact('Nächste Wiedervorlage', fmt(i.next)), fact('Kundennummer', c.number), fact('Telefon', c.phone), fact('E-Mail', c.email), fact('Besuchsart', VISIT_MODES[c.visitMode])),
+      c.visitHint && h('p.hinweis', {}, c.visitHint),
+      h('div.row', {}, btn('Besuch erfassen', 'plus', () => go('/besuch/neu/' + id), 'primary'), phone && link(tel(phone), 'phone', 'Anrufen'), adr.length > 0 && link(mapsLink(c), 'nav', 'Route'), c.email && link('mailto:' + encodeURIComponent(c.email).replace('%40', '@'), 'mail', 'E-Mail'))),
+    h('div.cols', {}, h('section.panel', {}, h('h2', {}, 'Ansprechpartner'), ks.length ? ks.map(k => h('div.item', {}, h('span', {}, h('b', {}, k.name), k.role && h('small.muted', {}, k.role), k.note && h('small.pre', {}, k.note), k.email && h('small', {}, h('a', { href: 'mailto:' + encodeURIComponent(k.email).replace('%40', '@') }, k.email))), [k.phone, k.mobile].filter(Boolean).map(n => link(tel(n), 'phone', n)))) : h('p.muted', {}, 'Noch niemand eingetragen.')),
+      h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Wiedervorlagen'), btn('Neu', 'plus', async () => { if (await followDialog(id)) redraw(); }, 'quiet')), open.length ? open.map(f => followRow(f)) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
+      c.notes && h('section.panel', {}, h('h2', {}, 'Notizen'), h('p.pre', {}, c.notes))),
+    h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Verlauf'), h('div.row', {}, btn('Foto', 'camera', () => addFiles('image/*', 'foto')), btn('Datei', 'file', () => addFiles('', 'datei')))),
+      choice('Verlauf filtern', [['', 'Alles'], ['besuch', 'Besuche und Berichte'], ['angebot', 'Angebote'], ['auftrag', 'Aufträge'], ['foto', 'Fotos'], ['datei', 'Dateien']], histFilter, v => { histFilter = v; drawH(); }, { cls: 'scroll' }), hist),
+    h('section.panel', {}, h('h2', {}, 'Datenschutz'), h('p.muted', { style: { 'margin-bottom': '10px' } }, 'Auf Anfrage alle Daten dieses Kunden herausgeben oder endgültig löschen.'), h('div.row', {}, btn('Daten exportieren', 'share', () => customerZip(c)), btn('Endgültig löschen', 'trash', () => delCustomer(c), 'quiet danger'))));
+}
+function visitEntry(v, redraw) {
+  const fs = filesOfVisit(v).filter(f => !f.pending), x = [v.contactName, v.orderNo && 'Auftrag ' + v.orderNo, v.isNew && 'Neukunde', v.demo && 'Demo'].filter(Boolean).join(', ');
+  return h('div.eintrag', {}, h('header', {}, h('b', {}, fmt(v.date)), h('span', {}, metaLine(v)), x && h('span.muted', {}, x), h('a.iconbtn', { href: '#/besuch/' + v.id, 'aria-label': 'Bericht bearbeiten' }, icon('edit'))),
+    v.result === 'bestellung' && v.items?.length ? h('p', {}, itemsText(v)) : null, v.note && h('p.pre', {}, v.note), v.internalNote && h('p.pre.muted', {}, 'Intern: ' + v.internalNote), fs.length ? h('div.files', {}, fs.map(f => fileTile(f, redraw))) : null);
+}
+async function delCustomer(c) {
+  const o = { t: '' }, ok = await dialog('Kunde endgültig löschen', h('div.stack', {}, h('p', {}, `${c.name} wird mit allen Ansprechpartnern, Besuchsberichten, Wiedervorlagen, Fotos und Dateien gelöscht. Das lässt sich nicht rückgängig machen.`), h('p', {}, 'Ältere Sicherungen, die du schon gespeichert hast, und verschickte PDFs enthalten die Daten weiterhin. Lösche sie bei einer DSGVO-Anfrage ebenfalls und erstelle danach eine neue Sicherung.'), field('Zum Bestätigen LÖSCHEN eintippen', input(o, 't', { autocapitalize: 'characters' }))), [['Abbrechen', false], ['Endgültig löschen', true, 'danger']]);
+  if (!ok) return; if (o.t.trim().toUpperCase() !== 'LÖSCHEN') return toast('Nicht gelöscht: Das Wort LÖSCHEN fehlte.');
+  await purgeCustomer(c.id); toast('Kunde endgültig gelöscht'); go('/kunden');
+}
+
+/* ---------- Kunde bearbeiten ---------- */
+export async function editCustomer(id, then) {
+  const old = id && S.customers.get(id); if (id && !old) return customer(id);
+  const key = 'edit:' + (id || 'neu'), saved = await local.get(key);
+  const blank = { name: '', name2: '', number: '', street: '', zip: '', city: '', phone: '', email: '', territoryId: '', klass: '', rhythmWeeks: '', visitMode: '', visitHint: '', notes: '', inactive: false, lastVisitImport: '' };
+  const o = saved?.o || { ...blank, ...old }, ks = saved?.ks || (id ? contactsOf(id).map(k => ({ ...k })) : [{ id: uid(), name: '' }]); let dirty = !!saved, done = false;
+  const persist = async () => { if (dirty && !done) await local.set(key, { o, ks }); }, later = debounce(persist, 500), ch = () => { dirty = true; later(); hintT(); };
+  const inp = (k, p = {}) => input(o, k, { ...p, change: ch });
+  const kb = h('div.stack'), drawK = () => kb.replaceChildren(...ks.map((k, n) => h('div.panel.stack', {}, h('div.grid2', {}, [['name', 'Name'], ['role', 'Funktion'], ['phone', 'Telefon', 'tel'], ['mobile', 'Handy', 'tel'], ['email', 'E-Mail', 'email'], ['note', 'Notiz']].map(([f, l, ty]) => field(l, input(k, f, { type: ty || 'text', change: ch })))), h('div.row.end', { style: { 'margin-top': 0 } }, btn('Entfernen', 'trash', () => { ks.splice(n, 1); ch(); drawK(); }, 'quiet danger')))));
+  drawK();
+  const tb = h('div'), hint = h('div'), sug = territorySuggester();
+  const drawT = () => tb.replaceChildren(choice('Gebiet', territories().map(t => [t.id, t.name, t.color]), o.territoryId, v => { o.territoryId = v; ch(); }, { optional: true }));
+  function hintT() { const s = !o.territoryId && sug(o.zip); hint.replaceChildren(...(s ? [btn(`Vorschlag: ${S.territories.get(s.id)?.name}`, 'check', () => { o.territoryId = s.id; ch(); drawT(); }), h('small.muted', {}, s.why)] : [])); }
+  drawT(); hintT(); onLeave(persist);
+  const save = async () => {
+    if (!o.name.trim()) return toast('Bitte einen Firmennamen eintragen.');
+    for (const k of Object.keys(blank)) if (typeof o[k] === 'string') o[k] = o[k].trim();
+    o.rhythmWeeks = Math.max(0, parseInt(o.rhythmWeeks) || 0) || '';
+    const d = dupIndex().find(o, id);
+    if (d && (!id || o.name !== old.name || o.zip !== old.zip || o.number !== old.number) && !await confirm('Gibt es diesen Kunden schon?', `${d.c.name}, ${[d.c.zip, d.c.city].filter(Boolean).join(' ')} (${d.why})`, 'Trotzdem speichern')) return;
+    const cid = id || uid(), keep = ks.filter(k => k.name?.trim() || k.phone || k.mobile || k.email).map((k, n) => ({ ...k, name: k.name?.trim() || 'Ohne Namen', order: n, customerId: cid }));
+    const list = [['customers', { ...o, id: cid }], ...keep.map(k => ['contacts', k])], weg = id ? contactsOf(id).filter(k => !keep.some(x => x.id === k.id)).map(k => ['contacts', k.id]) : [];
+    done = true; later.cancel(); await putAll(list); await purge(weg); await local.del(key); toast('Kunde gespeichert');
+    if (then === 'besuch') location.replace('#/besuch/neu/' + cid); else location.replace('#/kunde/' + cid);
+  };
+  const cancel = async () => { done = true; later.cancel(); await local.del(key); go(id ? '/kunde/' + id : '/kunden'); };
+  return h('div.stack', {}, top(id ? 'Kunde bearbeiten' : 'Neuer Kunde', id ? '/kunde/' + id : '/kunden'), saved && h('div.banner', {}, h('span', {}, 'Deine noch nicht gespeicherten Eingaben wurden wiederhergestellt.'), btn('Verwerfen', 'x', async () => { done = true; later.cancel(); await local.del(key); render(); })),
+    h('section.panel.stack', {}, h('div.grid2', {}, field('Firma', inp('name')), field('Zusatz', inp('name2')), field('Kundennummer', inp('number')), field('Straße und Hausnummer', inp('street')), field('PLZ', inp('zip', { inputmode: 'numeric', maxlength: 10 })), field('Ort', inp('city')), field('Telefon', inp('phone', { type: 'tel' })), field('E-Mail', inp('email', { type: 'email' })))),
+    h('section.panel.stack', {}, h('h2', {}, 'Gebiet'), territories().length ? tb : h('p.muted', {}, 'Noch keine Gebiete angelegt.'), hint, h('div.row', {}, btn('Neues Gebiet', 'plus', async () => { const t = await terrDialog(); if (t) { o.territoryId = t.id; ch(); await persist(); render(true); } }, 'quiet'))),
+    h('section.panel.stack', {}, h('h2', {}, 'Klasse und Besuch'), choice('Kundenklasse', ['A', 'B', 'C'].map(k => [k, `${k}, alle ${setting('rhythm')[k]} Wochen`]), o.klass, v => { o.klass = v; ch(); }, { optional: true }), h('div.grid2', {}, field('Eigener Rhythmus in Wochen', inp('rhythmWeeks', { inputmode: 'numeric' }), 'Leer lassen, um den Rhythmus der Klasse zu nutzen.'), field('Letzter Besuch vor der App', inp('lastVisitImport', { type: 'date' }))),
+      choice('Besuchsart', Object.entries(VISIT_MODES), o.visitMode, v => { o.visitMode = v; ch(); }, { optional: true }), field('Hinweis zum Besuch', inp('visitHint', { rows: 2, placeholder: 'z. B. dienstags vormittags, Eingang Hof' }))),
+    h('h2', {}, 'Ansprechpartner'), kb, btn('Weiterer Ansprechpartner', 'plus', () => { ks.push({ id: uid(), name: '' }); drawK(); }), h('section.panel.stack', {}, field('Notizen', inp('notes', { rows: 5 })), toggle('Inaktiver Kunde', o.inactive, v => { o.inactive = v; ch(); }, 'Bleibt in der Kartei, taucht aber nicht mehr als fällig auf.')),
+    h('div.savebar', {}, btn('Abbrechen', '', cancel), btn('Speichern', 'check', save, 'primary big')));
+}
+
+/* ---------- Gebiete ---------- */
+export async function terrDialog(t) {
+  const used = territories().map(x => x.color), o = { name: '', zips: '', color: COLORS.find(c => !used.includes(c)) || COLORS[0], ...t }, n = t ? [...S.customers.values()].filter(c => c.territoryId === t.id).length : 0;
+  const r = await dialog(t ? 'Gebiet bearbeiten' : 'Neues Gebiet', h('div.stack', {}, field('Name', input(o, 'name', { placeholder: 'z. B. Bodensee' })), h('div.field', {}, h('span.lab', {}, 'Farbe'), choice('Farbe', COLORS.map((c, i) => [c, h('span', {}, String(i + 1)), c]), o.color, v => { o.color = v; })), field('PLZ-Anfänge für Vorschläge', input(o, 'zips', { placeholder: 'z. B. 78, 88, 79' }), 'Freiwillig. Bestehende Zuordnungen ändern sich dadurch nie.')), [t ? ['Löschen', 'del', 'quiet danger'] : ['Abbrechen', false], ['Speichern', 'ok', 'primary']]);
+  if (r === 'ok') { if (!o.name.trim()) { toast('Bitte einen Namen eintragen.'); return; } if (territories().some(x => x.id !== t?.id && norm(x.name) === norm(o.name))) { toast('Dieses Gebiet gibt es schon.'); return; } return put('territories', { ...o, name: o.name.trim() }); }
+  if (r === 'del' && await confirm('Gebiet löschen?', n ? `${plural(n, 'Kunde bleibt', 'Kunden bleiben')} erhalten und ${n === 1 ? 'steht' : 'stehen'} danach ohne Gebiet da.` : t.name, 'Löschen', true)) { await putAll([...S.customers.values()].filter(c => c.territoryId === t.id).map(c => ['customers', { ...c, territoryId: '' }])); await purge([['territories', t.id]]); return true; }
+}
+export async function territoriesView() {
+  const cnt = {}; let none = 0; for (const c of S.customers.values()) c.territoryId ? cnt[c.territoryId] = (cnt[c.territoryId] || 0) + 1 : none++;
+  const l = territories();
+  return h('div.stack', {}, top('Gebiete', '/mehr', btn('Neues Gebiet', 'plus', async () => { if (await terrDialog()) render(true); }, 'primary')),
+    l.length ? h('div.list', {}, l.map(t => h('button.line', { type: 'button', style: { '--c': t.color }, onclick: act(async () => { if (await terrDialog(t)) render(true); }) }, h('span', {}, h('b', {}, t.name), t.zips && h('small.muted', {}, 'PLZ ' + t.zips)), h('span.state', {}, plural(cnt[t.id] || 0, 'Kunde', 'Kunden'))))) : h('div.panel', {}, empty('Lege Gebiete wie Bodensee oder Ruhrgebiet an. Beim Einlesen deiner Excel-Liste entstehen sie auch von selbst.')),
+    none && l.length ? btn(`${plural(none, 'Kunde', 'Kunden')} ohne Gebiet zuordnen`, 'nav', () => go('/gebiete/vorschlaege')) : null);
+}
+export async function suggestions() {
+  const sg = territorySuggester(), rows = [...S.customers.values()].filter(c => !c.territoryId).sort((a, b) => cmp(a.zip || '', b.zip || '')).map(c => ({ c, s: sg(c.zip), v: '' })); for (const r of rows) r.v = r.s?.id || '';
+  const list = h('div.list'); progressive(list, rows, r => h('div.line', {}, h('span', {}, h('b', {}, r.c.name), h('small.muted', {}, [r.c.zip, r.c.city].filter(Boolean).join(' '), r.s ? `, ${r.s.why}` : ', kein Vorschlag')), h('div', { style: { width: '190px', flex: 'none' } }, select([['', 'Ohne Gebiet'], ...territories().map(t => [t.id, t.name])], r.v, v => { r.v = v; }, 'Gebiet für ' + r.c.name))), 40);
+  return h('div.stack', {}, top('Kunden ohne Gebiet', '/gebiete'), h('p', {}, 'Prüfe die Vorschläge. Erst mit "Zuordnung übernehmen" werden sie gespeichert.'), rows.length ? list : h('div.panel', {}, empty('Alle Kunden haben ein Gebiet.')),
+    rows.length ? h('div.savebar', {}, btn('Zuordnung übernehmen', 'check', async () => { const l = rows.filter(r => r.v); await putAll(l.map(r => ['customers', { ...r.c, territoryId: r.v }])); toast(plural(l.length, 'Kunde zugeordnet', 'Kunden zugeordnet')); go('/gebiete'); }, 'primary big')) : null);
+}
+
+/* ---------- Produkte ---------- */
+let pq = '';
+export async function products() {
+  const list = h('div.list'), sheets = {}; for (const f of S.files.values()) if (f.productId) sheets[f.productId] = (sheets[f.productId] || 0) + 1;
+  const draw = () => { const w = norm(pq).split(' ').filter(Boolean), r = [...S.products.values()].filter(p => { const s = norm([p.sku, p.name, p.group].join(' ')) + ' ' + String(p.sku).replace(/\D/g, ''); return w.every(x => s.includes(x)); }).sort((a, b) => cmp(a.group || '', b.group || '') || cmp(a.name, b.name)); if (r.length) progressive(list, r, p => h('a.line', { href: '#/produkt/' + p.id }, h('span', {}, h('b', {}, p.name), h('small.muted', {}, [p.sku, p.group].filter(Boolean).join(', '))), sheets[p.id] ? h('span.state', {}, plural(sheets[p.id], 'Datenblatt', 'Datenblätter')) : null)); else list.replaceChildren(empty(S.products.size ? 'Kein Produkt gefunden.' : 'Noch keine Produkte angelegt. Der Katalog aus der Preisliste 2027 kommt mit Teil 2.')); }; draw();
+  return h('div.stack', {}, top('Produkte', '/mehr', btn('Neues Produkt', 'plus', () => go('/produkt/neu'), 'primary')), h('div.search', {}, icon('search'), h('input', { type: 'search', value: pq, placeholder: 'Name oder Artikelnummer', 'aria-label': 'Produkte suchen', oninput: debounce(e => { pq = e.target.value; draw(); }, 130) })), list);
+}
+export async function product(id) {
+  const p = id === 'neu' ? null : S.products.get(id); if (id !== 'neu' && !p) return products();
+  const o = { sku: '', name: '', group: '', note: '', ...p }, groups = [...new Set([...S.products.values()].map(x => x.group).filter(Boolean))].sort(cmp), fs = p ? sheetsOf(id) : [];
+  const save = async () => { if (!o.name.trim()) { toast('Bitte einen Namen eintragen.'); return; } const s = o.sku.replace(/\s/g, ''); if (s && [...S.products.values()].some(x => x.id !== p?.id && x.sku.replace(/\s/g, '') === s)) { toast('Diese Artikelnummer gibt es schon.'); return; } const r = await put('products', { ...o, name: o.name.trim(), sku: o.sku.trim(), group: o.group.trim() }); toast('Produkt gespeichert'); return r; };
+  return h('div.stack', {}, top(p ? p.name : 'Neues Produkt', '/produkte'), h('section.panel.stack', {}, h('div.grid2', {}, field('Name', input(o, 'name')), field('Artikelnummer', input(o, 'sku', { placeholder: 'z. B. 990 - 001' })), field('Gruppe', h('div', {}, input(o, 'group', { list: 'groups', 'aria-label': 'Gruppe' }), h('datalist', { id: 'groups' }, groups.map(g => h('option', { value: g })))))), field('Beschreibung', input(o, 'note', { rows: 4 }))),
+    h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Datenblätter und Dateien'), btn('Hinzufügen', 'plus', async () => { const l = await pick(''); if (!l.length) return; const r = await save(); if (!r) return; await storeFiles(l, { productId: r.id, kind: 'datenblatt' }); if (p) render(true); else location.replace('#/produkt/' + r.id); })), fs.length ? h('div.files', {}, fs.map(f => fileTile(f, () => render(true)))) : h('p.muted', {}, 'Noch keine Datenblätter.')),
+    h('div.savebar', {}, p && btn('Löschen', 'trash', async () => { if (await confirm('Produkt löschen?', 'In bestehenden Berichten bleibt der Produktname stehen.', 'Löschen', true)) { await purge([['products', id], ...fs.map(f => ['files', f.id])]); go('/produkte'); } }, 'quiet danger'), btn('Speichern', 'check', async () => { if (await save()) go('/produkte'); }, 'primary big')));
+}

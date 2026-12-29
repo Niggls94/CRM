@@ -14,13 +14,18 @@
 <meta name="format-detection" content="telephone=no">
 <title>MTI Kundenkartei</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/favicon.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div id="app"></div>
+<!-- Erscheint nur, wenn das Programm nicht startet. Braucht kein JavaScript. -->
+<style>@keyframes zeig{to{visibility:visible}}.hilfe{visibility:hidden;animation:zeig 0s 4s forwards;max-width:560px;margin:8vh auto;padding:0 20px;font:17px/1.5 -apple-system,"Segoe UI",sans-serif}.hilfe li{margin:10px 0}</style>
+<div id="app"><div class="hilfe"><h1>Die App startet nicht</h1><p>Das hat meist einen dieser Gründe:</p><ul>
+<li><b>Die Adresse beginnt nicht mit https://</b><br>Dann wurde die Datei direkt aus einem Ordner geöffnet. Das geht technisch nicht. Bitte die Adresse von GitHub Pages benutzen.</li>
+<li><b>Beim Hochladen fehlen Dateien</b><br>Auf GitHub müssen alle Dateien aus der ZIP-Datei nebeneinander liegen, auch main.js.</li>
+<li><b>Das Gerät ist veraltet</b><br>Nötig ist mindestens iPadOS oder iOS 16.4.</li></ul></div></div>
 <noscript>Bitte JavaScript einschalten.</noscript>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="main.js"></script>
 </body>
 </html>
