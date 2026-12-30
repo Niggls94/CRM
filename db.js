@@ -81,15 +81,17 @@ function mem(s, r) {
 function memDel(s, id) { const o = S[s].get(id); if (!o) return; if (byCust[s]) byCust[s].get(o.customerId)?.delete(id); S[s].delete(id); touch(s, o); }
 function touch(s, r) { const c = s === 'customers' ? r.id : r.customerId; if (c) { cache.delete(c); searchC.delete(c); } if (s === 'settings') cache.clear(); }
 
-const META = new Set(['id', '_f', 'createdAt', 'updatedAt', 'dev']);
-const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+export const META = new Set(['id', '_f', '_h', 'createdAt', 'updatedAt', 'dev']);
+export const deviceId = () => dev;
+export const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 function stampRec(store, rec) {
-  const old = S[store].get(rec.id), now = Date.now();
+  const old = S[store].get(rec.id), now = Math.max(Date.now(), old ? old.updatedAt + 1 : 0);
   const r = { ...old, ...rec, id: rec.id || uid() };
-  r._f = { ...(old?._f || {}) };
+  r._f = { ...(old?._f || {}) }; r._h = { ...(old?._h || {}) }; // _h: Zeiten der ersetzten Fassungen, für den Abgleich
   let ch = !old;
-  for (const k of Object.keys(r)) if (!META.has(k) && (!old || !same(old[k], r[k]))) { r._f[k] = now; ch = true; }
+  for (const k of Object.keys(r)) if (!META.has(k) && (!old || !same(old[k], r[k]))) { if (old?._f?.[k]) r._h[k] = [...(r._h[k] || []), old._f[k]].slice(-24); r._f[k] = now; ch = true; }
   if (!ch) return old;
+  if (store === 'documents' && old) r._h['*'] = [...(old._h?.['*'] || []), old.updatedAt].slice(-24);
   r.createdAt = old?.createdAt || now; r.updatedAt = now; r.dev = dev;
   return r;
 }
@@ -112,7 +114,7 @@ export const put = async (store, rec) => (await putAll([[store, rec]]))[0];
 /** Löscht endgültig. Zurück bleibt nur die Kennung, damit Gelöschtes nicht aus Sicherung oder Abgleich zurückkehrt. */
 export async function purge(list) {
   if (!list.length) return;
-  const at = Date.now(), tomb = list.map(([s, id]) => ({ id, store: s, at }));
+  const at = Date.now(), tomb = list.map(([s, id, into]) => ({ id, store: s, at, ...(into ? { into } : {}) }));
   await tx([...new Set([...list.map(l => l[0]), 'purged', 'blobs'])], 'readwrite', t => {
     for (const [s, id] of list) { t.objectStore(s).delete(id); if (s === 'files') t.objectStore('blobs').delete(id); }
     for (const x of tomb) t.objectStore('purged').put(x);

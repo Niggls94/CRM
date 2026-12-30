@@ -20,35 +20,43 @@ export async function checkPassword(pw) {
 const u32 = v => { const d = new DataView(new ArrayBuffer(4)); d.setUint32(0, v); return new Uint8Array(d.buffer); };
 const cat = (...a) => { const r = new Uint8Array(a.reduce((x, y) => x + y.length, 0)); let p = 0; for (const u of a) { r.set(u, p); p += u.length; } return r; };
 
-export async function createBackup(progress = () => { }) {
+/** Schreibt eine verschlüsselte Datei: Block 0 = Daten, danach je Datei-Inhalt ein Block. */
+export async function writeBox(magic, meta, files, progress = () => { }) {
   const b = await local.get('backupKey'); if (!b) throw new Error('Bitte zuerst ein Sicherungs-Passwort festlegen.');
-  const head = cat(MAGIC, b.salt, u32(b.iter), crypto.getRandomValues(new Uint8Array(16))), parts = [head]; let n = 0;
+  const head = cat(new TextEncoder().encode(magic), b.salt, u32(b.iter), crypto.getRandomValues(new Uint8Array(16))), parts = [head]; let n = 0;
   const chunk = async data => {
     const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: cat(head, u32(n++)) }, b.key, data));
     parts.push(new Blob([u32(ct.length), iv, ct]));
   };
-  const ids = new Set(await tx('blobs', 'readonly', t => t.objectStore('blobs').getAllKeys()));
-  const files = [...S.files.values()].filter(f => ids.has(f.id)).map(f => f.id);
-  const stores = Object.fromEntries([...DATA, 'purged'].map(s => [s, [...S[s].values()]]));
-  await chunk(new TextEncoder().encode(JSON.stringify({ format: 1, created: Date.now(), files, stores })));
+  await chunk(new TextEncoder().encode(JSON.stringify(meta)));
   for (const [i, id] of files.entries()) { await chunk(await blob(id)); if (i % 5 === 0) { progress(i / files.length); await tick(); } }
   return new Blob(parts, { type: 'application/octet-stream' });
 }
-async function* chunks(file, pw) {
-  const h = new Uint8Array(await file.slice(0, HEAD).arrayBuffer());
-  if (h.length < HEAD || MAGIC.some((x, i) => x !== h[i])) throw new Error('Das ist keine Sicherung dieser App.');
+export async function createBackup(progress = () => { }) {
+  const ids = new Set(await tx('blobs', 'readonly', t => t.objectStore('blobs').getAllKeys()));
+  const files = [...S.files.values()].filter(f => ids.has(f.id)).map(f => f.id);
+  const stores = Object.fromEntries([...DATA, 'purged'].map(s => [s, [...S[s].values()]]));
+  return writeBox('MTICRM1\n', { format: 1, created: Date.now(), files, stores }, files, progress);
+}
+/** Kopf einer Datei: Salt und Runden für den Schlüssel. */
+export async function saltOf(file, magic = 'MTICRM1\n', wrong = 'Das ist keine Sicherung dieser App.') {
+  const h = new Uint8Array(await file.slice(0, HEAD).arrayBuffer()), m = new TextEncoder().encode(magic);
+  if (h.length < HEAD || m.some((x, i) => x !== h[i])) throw new Error(wrong);
   const salt = h.slice(8, 24), iter = new DataView(h.buffer).getUint32(24);
-  if (iter > 5e6) throw new Error('Die Sicherung ist beschädigt.');
-  const key = await derive(pw, salt, iter); let p = HEAD, n = 0;
+  if (iter > 5e6) throw new Error('Die Datei ist beschädigt.'); return { h, salt, iter, id: [...salt].join() };
+}
+export async function* readBox(file, key, magic) {
+  const { h, salt, iter } = await saltOf(file, magic); let p = HEAD, n = 0;
   while (p < file.size) {
-    const b = await file.slice(p, p + 16).arrayBuffer(); if (b.byteLength < 16) throw new Error('Die Sicherung ist unvollständig.');
+    const b = await file.slice(p, p + 16).arrayBuffer(); if (b.byteLength < 16) throw new Error('Die Datei ist unvollständig.');
     const len = new DataView(b).getUint32(0), ct = await file.slice(p + 16, p + 16 + len).arrayBuffer();
-    if (ct.byteLength !== len) throw new Error('Die Sicherung ist unvollständig.');
+    if (ct.byteLength !== len) throw new Error('Die Datei ist unvollständig.');
     let d; try { d = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(b, 4, 12), additionalData: cat(h, u32(n)) }, key, ct); }
-    catch { throw new Error(n ? 'Die Sicherung ist beschädigt.' : 'Das Passwort passt nicht zu dieser Sicherung.'); }
+    catch { throw new Error(n ? 'Die Datei ist beschädigt.' : 'Das Passwort passt nicht zu dieser Datei.'); }
     yield { d, n: n++, salt, iter }; p += 16 + len;
   }
 }
+async function* chunks(file, pw) { const { salt, iter } = await saltOf(file); yield* readBox(file, await derive(pw, salt, iter)); }
 /** Liest die Sicherung komplett zur Probe. Erst wenn alles lesbar ist, darf wiederhergestellt werden. */
 export async function inspect(file, pw, progress = () => { }) {
   let m, count = -1;

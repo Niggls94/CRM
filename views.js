@@ -7,6 +7,7 @@ import { customerZip, backupBanner } from './admin.js';
 import { docsOf, docRow, importCatalog, dec, unit, TYPES } from './orders.js';
 import { todayPanel, customerDates } from './tours.js';
 import { mergeWith } from './oldorders.js';
+import { syncBanner } from './sync.js';
 import { geoOf, geocodeLater } from './geo.js';
 
 export const back = (to, label = 'Zurück') => h('a.iconbtn', { href: '#' + to, 'aria-label': label }, icon('back'));
@@ -23,7 +24,7 @@ export const tel = s => 'tel:' + String(s).replace(/[^\d+]/g, '').replace(/^49(?
 export async function home() {
   await loadF(); const t = today(), box = h('div.stack');
   const vs = [...S.visits.values()].filter(v => v.date === t).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = await backupBanner();
+  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = [await syncBanner(), await backupBanner()];
   const lists = h('div.cols');
   const draw = () => {
     const end = addDays(t, 7), fu = [...S.followups.values()].filter(f => !f.done && f.date <= end && S.customers.has(f.customerId) && inTerr(S.customers.get(f.customerId))).sort((a, b) => a.date.localeCompare(b.date));

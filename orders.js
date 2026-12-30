@@ -4,6 +4,7 @@ import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, vi
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, searchList, shareFile, confirm, dialog, toast, pick, viewPdf } from './ui.js';
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
+import { orderHint } from './sync.js';
 import { Pdf, loadFonts, wrap } from './pdf.js';
 
 export const FREI_AB = 500;
@@ -137,7 +138,7 @@ async function docForm(type, cid, id) {
   const sec = (t, ...x) => h('section.panel.stack', {}, t && h('h2', {}, t), x);
   return h('div.stack', {}, top(`${old ? docTitle(old) : 'Neu: ' + TYPES[d.type]}, ${c.name}`, '/kunde/' + cid),
     !setting('company') ? h('p.hinweis', {}, 'Die Firmendaten und das Logo fehlen noch. Lies unter "Mehr", "Produkte" zuerst die Katalogdatei ein.') : null,
-    sec('', h('div.grid2', {}, d.type === 'auftrag' ? inp(d, 'no', 'Auftragsnummer', { inputmode: 'numeric' }) : null, inp(d, 'date', 'Datum', { type: 'date' }), inp(d, 'custOrderNo', 'Kundenauftragsnummer'))),
+    sec('', h('div.grid2', {}, d.type === 'auftrag' ? inp(d, 'no', 'Auftragsnummer', { inputmode: 'numeric' }) : null, inp(d, 'date', 'Datum', { type: 'date' }), inp(d, 'custOrderNo', 'Kundenauftragsnummer')), d.type === 'auftrag' && !old ? await orderHint() : null),
     h('h2', {}, 'Artikel'), items, btn('Artikel hinzufügen', 'plus', addItem, 'big'),
     sec('Summe', inp(d, 'disc', 'Rabatt auf die Gesamtsumme in %', { inputmode: 'decimal' }), h('div.field', {}, h('span.lab', {}, 'Lieferung'), choice('Lieferung', [['auto', `Automatisch (ab ${FREI_AB} € frei Haus)`], ['unfrei', 'Unfrei ab Werk'], ['frei', 'Frei Haus']], d.delivery, v => { d.delivery = v; ch(); })), sum),
     sec('Ansprechpartner', ks.length > 1 ? select([['', 'Ansprechpartner wählen'], ...ks.map(k => [k.id, k.name])], ks.find(k => k.name === d.contactName)?.id || '', v => { const k = S.contacts.get(v); if (!k) return; d.contactName = k.name; d.phone = k.phone || k.mobile || c.phone || ''; d.email = k.email || c.email || ''; ch(); persist().then(() => render(true)); }, 'Ansprechpartner') : null, h('div.grid2', {}, inp(d, 'contactName', 'Z. Hd. von'), inp(d, 'phone', 'Telefon', { type: 'tel' }), inp(d, 'email', 'E-Mail', { type: 'email' }))),
@@ -157,7 +158,7 @@ export async function shareDoc(d) {
 }
 /** Speichert Beleg, PDF beim Kunden und den Eintrag für den Tagesbericht in einem Schritt. */
 export async function storeDoc(d) {
-  const data = await docPdf(d), old = S.documents.get(d.id), fileId = old?.fileId || uid(), list = [];
+  const data = await docPdf(d), old = S.documents.get(d.id), fileId = uid(), list = [];
   let visitId = old?.visitId && S.visits.has(old.visitId) ? old.visitId : '';
   if (d.inReport) {
     // Alle Belege eines Tages landen im selben Besuch, damit der Kunde nur einmal im Tagesbericht steht.
@@ -169,6 +170,7 @@ export async function storeDoc(d) {
   list.push(['documents', { ...d, fileId, visitId }]);
   if (d.type === 'auftrag' && +d.no >= (setting('nextOrderNo') || 350)) list.push(['settings', { id: 'nextOrderNo', value: +d.no + 1 }]);
   await putAll(list, [{ id: fileId, data: data.buffer }]);
+  if (old?.fileId && S.files.has(old.fileId)) await purge([['files', old.fileId]]);
 }
 /** Ergebnis, Artikel und Auftragsnummern eines Besuchs aus seinen Belegen. Aufträge gehen vor Angeboten. */
 function fromDocs(v, list) {
