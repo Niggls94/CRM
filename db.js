@@ -7,7 +7,7 @@
 import { uid, norm, addDays, today } from './util.js';
 
 export const DATA = ['territories', 'customers', 'contacts', 'visits', 'followups', 'products', 'files',
-  'documents', 'appointments', 'tours', 'settings']; // documents/appointments/tours: Teile 2 und 3
+  'documents', 'appointments', 'tours', 'settings'];
 const ALL = [...DATA, 'purged', 'blobs', 'local'];
 const VERSION = 1;
 let db, chan;
@@ -128,6 +128,8 @@ export async function purgeCustomer(id) {
   for (const s in byCust) for (const x of byCust[s].get(id) || []) l.push([s, x]);
   for (const s of ['documents', 'appointments']) for (const r of S[s].values()) if (r.customerId === id) l.push([s, r.id]);
   for (const d of await local.drafts()) if (d.cid === id) await local.del(d.key);
+  const ap = new Set(l.filter(x => x[0] === 'appointments').map(x => x[1])), tr = [...S.tours.values()].filter(t => t.stops?.some(s => s.c === id || ap.has(s.a)));
+  if (tr.length) await putAll(tr.map(t => ['tours', { id: t.id, stops: t.stops.filter(s => s.c !== id && !ap.has(s.a)) }]));
   await purge(l);
   return l.length;
 }
@@ -142,7 +144,7 @@ export const filesOf = cid => of('files', cid).filter(f => !f.pending);
 export const filesOfVisit = v => of('files', v.customerId).filter(f => f.visitId === v.id);
 export const sheetsOf = pid => [...S.files.values()].filter(f => f.productId === pid);
 
-export const DEFAULTS = { sellerName: 'Starck', sellerCode: '0055', rhythm: { A: 12, B: 26, C: 52 }, phoneCounts: false, reportMeta: true, lockAfter: 5, nextOrderNo: 350 };
+export const DEFAULTS = { sellerName: 'Starck', sellerCode: '0055', rhythm: { A: 12, B: 26, C: 52 }, phoneCounts: false, reportMeta: true, lockAfter: 5, nextOrderNo: 350, geoKey: '', work: { from: '07:00', to: '16:00', dur: 30 } };
 export const setting = k => S.settings.get(k)?.value ?? DEFAULTS[k];
 export const setSetting = (k, value) => put('settings', { id: k, value });
 

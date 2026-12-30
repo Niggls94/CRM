@@ -88,3 +88,32 @@ details>summary{cursor:pointer;min-height:32px}
 .sig{max-width:340px;width:100%;border:1px solid var(--rand);border-radius:7px}
 .savebar{flex-wrap:wrap}
 @media (max-width:600px){.savebar{gap:6px}.savebar .btn{padding-left:10px;padding-right:10px;min-height:46px;font-size:.95rem}}
+
+/* Karte */
+main:has(.kartenseite){max-width:none}
+.karte{position:relative;overflow:hidden;height:max(380px,calc(100dvh - 268px));border:1px solid var(--rand);border-radius:10px;background:#dfe6ee;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;contain:strict}
+.karte.klein{height:min(400px,56vh)}
+.kacheln,.pins,.karte .route{position:absolute;left:0;top:0}.ebene{position:absolute;left:0;top:0;transform-origin:0 0}.ebene img{position:absolute;width:256.500px;height:256.500px;opacity:0;pointer-events:none}.ebene img.da{opacity:1}
+.karte .route{pointer-events:none}.route polyline{fill:none;stroke:var(--blau);stroke-width:4;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:1 9;opacity:.85}
+.pin,.gruppe,.ich{position:absolute;left:0;top:0;border:0;padding:0;background:none}
+.pin{width:44px;height:48px;margin:-46px 0 0 -22px;display:grid;place-items:end center;--p:#36457c}.pin i{position:relative;z-index:0;width:28px;height:28px;margin-bottom:9px;display:grid;place-items:center;color:#fff;font:700 13px/1 system-ui,sans-serif}.pin i::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:50% 50% 50% 3px;rotate:-45deg;background:var(--p);border:2px solid #fff;box-shadow:0 1px 5px #0f1a3a80}
+.pin.rot{--p:#b3261e;z-index:2}.pin.gelb{--p:#a86a08}.pin.gruen{--p:#2d7547}.pin.grau{--p:#6b7488}.pin.ort{--p:#1a2138;z-index:3}.pin.nr{z-index:4}.pin.fest{--p:#b3261e}.pin.aktiv{z-index:6;scale:1.35;transform-origin:0 0}.pin.ort i::before{border-radius:7px;rotate:0deg}
+.gruppe{width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:conic-gradient(var(--rot) var(--p),var(--blau) 0);display:grid;place-items:center;box-shadow:0 1px 6px #0f1a3a70}.gruppe span{width:34px;height:34px;border-radius:50%;background:#fff;display:grid;place-items:center;font-weight:700;font-size:.92rem;color:var(--blau-d)}
+.ich{width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 7px #1a73e840;z-index:5}
+.zoom{position:absolute;right:11px;top:11px;display:grid;gap:7px;z-index:8}.zoom button{width:46px;height:46px;border:1px solid var(--rand);border-radius:9px;background:#fff;font-size:1.6rem;line-height:1;color:var(--blau-d)}
+.quelle{position:absolute;right:0;bottom:0;background:#fffffff0;font-size:.72rem;padding:3px 8px;border-radius:7px 0 0;z-index:8;max-width:100%}
+.kartenhinweis{position:absolute;left:11px;top:11px;right:70px;width:fit-content;background:#fff;border-radius:8px;padding:7px 12px;font-size:.9rem;z-index:7}
+.kartenrahmen{position:relative}.karteninfo:empty{display:none}.karteninfo{position:absolute;left:11px;bottom:30px;width:min(430px,calc(100% - 22px));z-index:9;max-height:calc(100% - 44px);overflow:auto;border-radius:10px;box-shadow:0 6px 26px #0f1a3a50}
+.schritte{padding-left:22px;display:grid;gap:7px}.vorschau{max-height:230px;overflow:auto;background:var(--hell);padding:10px;border-radius:7px;font-size:.92rem}
+/* Tour und Kalender */
+.stopp{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #e1e6f0;color:inherit;text-decoration:none;min-height:58px}.stopp:last-child{border:0}
+.nr{width:32px;height:32px;border-radius:50%;background:var(--blau);color:#fff;display:grid;place-items:center;font-weight:700;flex:none;font-size:.95rem}.stopp.fest .nr{background:var(--rot)}
+.stopptext{flex:1;min-width:0;text-align:left;border:0;background:none;padding:4px 0;overflow-wrap:anywhere}.stopptext b{display:block;font-weight:600}.fix{margin-left:8px;color:var(--rot);font-weight:600}.auf{display:flex;flex:none}.auf .iconbtn{width:40px}
+.zeit{flex:none;width:86px;font-variant-numeric:tabular-nums}.item>button.stopptext{flex:1 1 150px}
+.tagesblatt.heute{border-color:var(--blau);box-shadow:inset 5px 0 0 var(--blau)}.tagesblatt.vorbei{opacity:.72}.tagesblatt h2 .muted{font-weight:400}
+.tourzeile{display:flex;gap:11px;align-items:center;background:var(--hell);border-radius:8px;padding:10px 12px;color:inherit;text-decoration:none;margin:6px 0}.tourzeile .ic{color:var(--blau)}.tourzeile span{min-width:0;overflow-wrap:anywhere}
+.monat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.monat>span{text-align:center;font-size:.85rem}.tag-zelle{min-height:88px;background:#fff;border:1px solid var(--rand);border-radius:7px;padding:6px;text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:3px;font-size:.78rem;overflow:hidden}.tag-zelle.fremd{opacity:.45}.tag-zelle.heute{border:2px solid var(--blau)}
+.tag-zelle span{border-radius:4px;padding:1px 5px;white-space:nowrap;overflow:hidden}.m-termin{background:#f8dcd9;color:#7d1a14}.m-tour{background:#dfe5f7;color:var(--blau-d)}.m-wv{background:#fdf3d8;color:#6d4207}
+@media(max-width:699px){.karte{height:max(340px,calc(100dvh - 330px))}nav a{font-size:.66rem;letter-spacing:-.01em}.karteninfo{left:6px;bottom:24px;width:calc(100% - 12px)}.tag-zelle{min-height:66px;padding:3px;font-size:.62rem}.tag-zelle span{padding:1px 2px}.kartenseite .top .btn{padding:9px 11px}}
+.karteninfo .facts{grid-template-columns:repeat(auto-fit,minmax(138px,1fr))}
+@media(max-width:699px){.karteninfo .panel{padding:12px;gap:9px}.karteninfo .btn{min-height:44px;padding:7px 11px;font-size:.95rem}.karteninfo .facts div{padding:4px 0}.tag-zelle{font-size:.6rem}.tag-zelle span{padding:1px}}

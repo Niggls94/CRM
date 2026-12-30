@@ -2,3 +2,5 @@ Mitgelieferte fremde Bestandteile:
 - JSZip (vendor/jszip.min.js), MIT-Lizenz, Stuart Knightley u. a.
 - PDF.js (vendor/pdf*.js), Apache-Lizenz 2.0, Mozilla Foundation
 - Liberation Sans, verkleinerter Zeichensatz (fonts/), SIL Open Font License 1.1, Red Hat
+- Kartenbild: © OpenStreetMap-Mitwirkende (ODbL), openstreetmap.org/copyright
+- Adresssuche: Powered by Geoapify, geoapify.com

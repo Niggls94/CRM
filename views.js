@@ -5,16 +5,18 @@ import { go, render, onLeave } from './main.js';
 import { metaLine, itemsText } from './reports.js';
 import { customerZip, backupBanner } from './admin.js';
 import { docsOf, docRow, importCatalog, dec, unit, TYPES } from './orders.js';
+import { todayPanel, customerDates } from './tours.js';
+import { geoOf, geocodeLater } from './geo.js';
 
 export const back = (to, label = 'Zurück') => h('a.iconbtn', { href: '#' + to, 'aria-label': label }, icon('back'));
 export const top = (title, backTo, ...x) => h('div.top', {}, backTo && back(backTo), h('h1', {}, title), x);
 const F = { q: '', terr: '', klass: '', mode: '', status: '', sort: 'name' }; let loaded;
-const loadF = async () => { if (!loaded) { loaded = 1; F.terr = await local.get('terr') || ''; } if (F.terr && F.terr !== 'none' && !S.territories.has(F.terr)) F.terr = ''; };
-const inTerr = c => !F.terr || (F.terr === 'none' ? !c.territoryId : c.territoryId === F.terr);
-const terrChips = redraw => { const t = territories(); return t.length ? choice('Gebiet', [['', 'Alle Gebiete'], ...t.map(x => [x.id, x.name, x.color]), ['none', 'Ohne Gebiet']], F.terr, v => { F.terr = v; local.set('terr', v); redraw(); }, { cls: 'scroll' }) : null; };
-const stateText = c => { const i = info(c); return { overdue: ['overdue', `fällig seit ${fmt(i.due)}`], soon: ['soon', `fällig ${fmt(i.due)}`], ok: ['', `Besuch ${fmt(i.last)}`], none: ['', `Besuch ${fmt(i.last)}`], never: ['', 'kein Besuch erfasst'], inactive: ['', 'inaktiv'] }[i.status]; };
-const mapsLink = c => { const q = encodeURIComponent([c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')); return /iPad|iPhone|Mac/.test(navigator.userAgent) ? 'https://maps.apple.com/?daddr=' + q : 'https://www.google.com/maps/dir/?api=1&destination=' + q; };
-const tel = s => 'tel:' + String(s).replace(/[^\d+]/g, '').replace(/^49(?=\d{6,})/, '+49');
+export const loadF = async () => { if (!loaded) { loaded = 1; F.terr = await local.get('terr') || ''; } if (F.terr && F.terr !== 'none' && !S.territories.has(F.terr)) F.terr = ''; };
+export const inTerr = c => !F.terr || (F.terr === 'none' ? !c.territoryId : c.territoryId === F.terr);
+export const terrChips = redraw => { const t = territories(); return t.length ? choice('Gebiet', [['', 'Alle Gebiete'], ...t.map(x => [x.id, x.name, x.color]), ['none', 'Ohne Gebiet']], F.terr, v => { F.terr = v; local.set('terr', v); redraw(); }, { cls: 'scroll' }) : null; };
+export const stateText = c => { const i = info(c); return { overdue: ['overdue', `fällig seit ${fmt(i.due)}`], soon: ['soon', `fällig ${fmt(i.due)}`], ok: ['', `Besuch ${fmt(i.last)}`], none: ['', `Besuch ${fmt(i.last)}`], never: ['', 'kein Besuch erfasst'], inactive: ['', 'inaktiv'] }[i.status]; };
+export const mapsLink = c => { const q = encodeURIComponent([c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')); return /iPad|iPhone|Mac/.test(navigator.userAgent) ? 'https://maps.apple.com/?daddr=' + q : 'https://www.google.com/maps/dir/?api=1&destination=' + q; };
+export const tel = s => 'tel:' + String(s).replace(/[^\d+]/g, '').replace(/^49(?=\d{6,})/, '+49');
 
 /* ---------- Heute ---------- */
 export async function home() {
@@ -35,9 +37,9 @@ export async function home() {
     drafts.map(d => h('div.banner', {}, h('span', {}, h('b', {}, `Angefangen: ${d.doc ? TYPES[d.type] : 'Bericht'}, ${S.customers.get(d.cid).name}`), h('small', {}, 'Deine Eingaben sind noch da.')), btn('Weiterschreiben', 'edit', () => go(d.doc ? (d.vid ? '/beleg/' + d.vid : `/beleg/neu/${d.type}/${d.cid}`) : d.vid ? '/besuch/' + d.vid : '/besuch/neu/' + d.cid)))),
     h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')),
     S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, btn('Excel-Liste einlesen', 'file', () => go('/import')), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
-    terrChips(draw), lists);
+    S.customers.size ? todayPanel(() => render(true)) : null, terrChips(draw), lists);
 }
-function followRow(f, name) {
+export function followRow(f, name) {
   const c = S.customers.get(f.customerId), late = f.date < today();
   return h('div.item', {}, h('button.iconbtn', { type: 'button', 'aria-label': f.done ? 'Wieder öffnen' : 'Als erledigt markieren', title: 'Erledigt', onclick: act(async () => { await put('followups', { ...f, done: !f.done, doneAt: f.done ? '' : today() }); render(true); if (!f.done) toast('Wiedervorlage erledigt', 'Rückgängig', async () => { await put('followups', { id: f.id, done: false, doneAt: '' }); render(true); }); }) }, icon('check')),
     h('span', {}, name && h('a', { href: '#/kunde/' + c.id }, h('b', {}, c.name)), h('small', { class: late && !f.done ? 'overdue' : 'muted' }, weekday(f.date) + ', ' + fmt(f.date)), f.text && h('div.pre', {}, f.text)),
@@ -94,9 +96,9 @@ export async function customer(id) {
       h('dl.facts', {}, fact('Status', i.status === 'none' ? '' : h('span', { class: sk }, i.status === 'ok' ? 'im Plan, nächster Besuch bis ' + fmt(i.due) : st)), fact('Letzter Besuch', fmt(i.last)), fact('Besuchsrhythmus', i.weeks ? `alle ${i.weeks} Wochen` : ''), fact('Nächste Wiedervorlage', fmt(i.next)), fact('Kundennummer', c.number), fact('Telefon', c.phone), fact('E-Mail', c.email), fact('Besuchsart', VISIT_MODES[c.visitMode])),
       (c.shipStreet || c.shipCity) && h('p', {}, h('b', {}, 'Lieferadresse: '), [c.shipName, c.shipStreet, [c.shipZip, c.shipCity].filter(Boolean).join(' ')].filter(Boolean).join(', ')),
       c.visitHint && h('p.hinweis', {}, c.visitHint),
-      h('div.row', {}, btn('Besuch erfassen', 'plus', () => go('/besuch/neu/' + id), 'primary'), phone && link(tel(phone), 'phone', 'Anrufen'), adr.length > 0 && link(mapsLink(c), 'nav', 'Route'), c.email && link('mailto:' + encodeURIComponent(c.email).replace('%40', '@'), 'mail', 'E-Mail'))),
+      h('div.row', {}, btn('Besuch erfassen', 'plus', () => go('/besuch/neu/' + id), 'primary'), phone && link(tel(phone), 'phone', 'Anrufen'), adr.length > 0 && link(mapsLink(c), 'nav', 'Route'), geoOf(c) && btn('Karte', 'map', () => go('/karte/kunde/' + id)), c.email && link('mailto:' + encodeURIComponent(c.email).replace('%40', '@'), 'mail', 'E-Mail'))),
     h('section.panel.stack', {}, h('h2', {}, 'Angebote und Aufträge'), h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/neu/auftrag/' + id), 'primary'), btn('Neues Angebot', 'plus', () => go('/beleg/neu/angebot/' + id))), h('div.list', {}, docsOf(id).map(d => docRow(d)))),
-    h('div.cols', {}, h('section.panel', {}, h('h2', {}, 'Ansprechpartner'), ks.length ? ks.map(k => h('div.item', {}, h('span', {}, h('b', {}, k.name), k.role && h('small.muted', {}, k.role), k.note && h('small.pre', {}, k.note), k.email && h('small', {}, h('a', { href: 'mailto:' + encodeURIComponent(k.email).replace('%40', '@') }, k.email))), [k.phone, k.mobile].filter(Boolean).map(n => link(tel(n), 'phone', n)))) : h('p.muted', {}, 'Noch niemand eingetragen.')),
+    h('div.cols', {}, customerDates(c, redraw), h('section.panel', {}, h('h2', {}, 'Ansprechpartner'), ks.length ? ks.map(k => h('div.item', {}, h('span', {}, h('b', {}, k.name), k.role && h('small.muted', {}, k.role), k.note && h('small.pre', {}, k.note), k.email && h('small', {}, h('a', { href: 'mailto:' + encodeURIComponent(k.email).replace('%40', '@') }, k.email))), [k.phone, k.mobile].filter(Boolean).map(n => link(tel(n), 'phone', n)))) : h('p.muted', {}, 'Noch niemand eingetragen.')),
       h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Wiedervorlagen'), btn('Neu', 'plus', async () => { if (await followDialog(id)) redraw(); }, 'quiet')), open.length ? open.map(f => followRow(f)) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
       c.notes && h('section.panel', {}, h('h2', {}, 'Notizen'), h('p.pre', {}, c.notes))),
     h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Verlauf'), h('div.row', {}, btn('Foto', 'camera', () => addFiles('image/*', 'foto')), btn('Datei', 'file', () => addFiles('', 'datei')))),
@@ -109,7 +111,7 @@ function visitEntry(v, redraw) {
     v.result === 'bestellung' && v.items?.length ? h('p', {}, itemsText(v)) : null, v.note && h('p.pre', {}, v.note), v.internalNote && h('p.pre.muted', {}, 'Intern: ' + v.internalNote), fs.length ? h('div.files', {}, fs.map(f => fileTile(f, redraw))) : null);
 }
 async function delCustomer(c) {
-  const o = { t: '' }, ok = await dialog('Kunde endgültig löschen', h('div.stack', {}, h('p', {}, `${c.name} wird mit allen Ansprechpartnern, Besuchsberichten, Wiedervorlagen, Fotos und Dateien gelöscht. Das lässt sich nicht rückgängig machen.`), h('p', {}, 'Ältere Sicherungen, die du schon gespeichert hast, und verschickte PDFs enthalten die Daten weiterhin. Lösche sie bei einer DSGVO-Anfrage ebenfalls und erstelle danach eine neue Sicherung.'), field('Zum Bestätigen LÖSCHEN eintippen', input(o, 't', { autocapitalize: 'characters' }))), [['Abbrechen', false], ['Endgültig löschen', true, 'danger']]);
+  const o = { t: '' }, ok = await dialog('Kunde endgültig löschen', h('div.stack', {}, h('p', {}, `${c.name} wird mit allen Ansprechpartnern, Besuchsberichten, Terminen, Belegen, Wiedervorlagen, Fotos und Dateien gelöscht. Das lässt sich nicht rückgängig machen.`), h('p', {}, 'Ältere Sicherungen, die du schon gespeichert hast, und verschickte PDFs enthalten die Daten weiterhin. Lösche sie bei einer DSGVO-Anfrage ebenfalls und erstelle danach eine neue Sicherung.'), field('Zum Bestätigen LÖSCHEN eintippen', input(o, 't', { autocapitalize: 'characters' }))), [['Abbrechen', false], ['Endgültig löschen', true, 'danger']]);
   if (!ok) return; if (o.t.trim().toUpperCase() !== 'LÖSCHEN') return toast('Nicht gelöscht: Das Wort LÖSCHEN fehlte.');
   await purgeCustomer(c.id); toast('Kunde endgültig gelöscht'); go('/kunden');
 }
@@ -136,7 +138,7 @@ export async function editCustomer(id, then) {
     if (d && (!id || o.name !== old.name || o.zip !== old.zip || o.number !== old.number) && !await confirm('Gibt es diesen Kunden schon?', `${d.c.name}, ${[d.c.zip, d.c.city].filter(Boolean).join(' ')} (${d.why})`, 'Trotzdem speichern')) return;
     const cid = id || uid(), keep = ks.filter(k => k.name?.trim() || k.phone || k.mobile || k.email).map((k, n) => ({ ...k, name: k.name?.trim() || 'Ohne Namen', order: n, customerId: cid }));
     const list = [['customers', { ...o, id: cid }], ...keep.map(k => ['contacts', k])], weg = id ? contactsOf(id).filter(k => !keep.some(x => x.id === k.id)).map(k => ['contacts', k.id]) : [];
-    done = true; later.cancel(); await putAll(list); await purge(weg); await local.del(key); toast('Kunde gespeichert');
+    done = true; later.cancel(); await putAll(list); await purge(weg); await local.del(key); toast('Kunde gespeichert'); geocodeLater(cid);
     if (then === 'besuch') location.replace('#/besuch/neu/' + cid); else location.replace('#/kunde/' + cid);
   };
   const cancel = async () => { done = true; later.cancel(); await local.del(key); go(id ? '/kunde/' + id : '/kunden'); };

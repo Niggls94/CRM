@@ -6,6 +6,7 @@ import { top } from './views.js';
 import { createBackup, inspect, restore, setPassword, checkPassword } from './backup.js';
 import { cardPdf } from './reports.js';
 import { totals, docsOf, TYPES } from './orders.js';
+import { apptsOf } from './tours.js';
 import { writeXlsx, writeCsv } from './xlsx.js';
 import { Zip } from './zip.js';
 import { loadDemo } from './demo.js';
@@ -14,11 +15,11 @@ export async function more() {
   const demo = [...S.customers.values()].filter(c => c.demo), est = await navigator.storage?.estimate?.().catch(() => null), last = await local.get('lastBackup');
   const l = (p, t, s, i) => h('a.line', { href: '#' + p }, h('span', {}, h('b', {}, t), h('small.muted', {}, s)), icon(i || 'right'));
   return h('div.stack', {}, top('Mehr'),
-    h('div.list', {}, l('/belege', 'Angebote und Aufträge', plural(S.documents.size, 'Beleg', 'Belege')), l('/produkte', 'Produkte', plural(S.products.size, 'Produkt', 'Produkte') + ', Datenblätter'), l('/gebiete', 'Gebiete', territories().map(t => t.name).join(', ') || 'Noch keine angelegt'), l('/import', 'Excel- oder CSV-Liste einlesen', 'Mit Spaltenzuordnung und Dublettenprüfung')),
+    h('div.list', {}, l('/belege', 'Angebote und Aufträge', plural(S.documents.size, 'Beleg', 'Belege')), l('/produkte', 'Produkte', plural(S.products.size, 'Produkt', 'Produkte') + ', Datenblätter'), l('/gebiete', 'Gebiete', territories().map(t => t.name).join(', ') || 'Noch keine angelegt'), l('/ortung', 'Karte einrichten', 'Kartendienst, Startorte, Arbeitstag'), l('/import', 'Excel- oder CSV-Liste einlesen', 'Mit Spaltenzuordnung und Dublettenprüfung')),
     h('div.list', {}, l('/sicherung', 'Sicherung', last ? 'Zuletzt am ' + new Date(last).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'Noch keine Sicherung erstellt'), l('/uebergabe', 'Übergabe an die Firma', 'Excel, PDF-Karteien, Fotos und Dateien als ZIP'), l('/einstellungen', 'Einstellungen', 'Verkäufer, Besuchsrhythmus, PIN')),
     h('section.panel.stack', {}, h('h2', {}, 'Zum Ausprobieren'), demo.length ? [h('p', {}, `${plural(demo.length, 'erfundener Testkunde', 'erfundene Testkunden')} geladen.`), h('div', {}, btn('Testkunden entfernen', 'trash', async () => { if (await confirm('Testkunden entfernen?', 'Alle erfundenen Kunden mit ihren Berichten werden gelöscht. Deine eigenen Kunden bleiben.', 'Entfernen', true)) { for (const c of demo) await purgeCustomer(c.id); await purge([...S.products.values()].filter(p => p.demo).map(p => ['products', p.id])); await purge(territories().filter(t => t.demo && ![...S.customers.values()].some(c => c.territoryId === t.id)).map(t => ['territories', t.id])); toast('Testkunden entfernt'); render(); } }))] :
       [h('p', {}, '40 erfundene Kunden mit Besuchen anlegen. Du kannst sie später mit einem Tipp wieder entfernen.'), h('div', {}, btn('Testkunden laden', 'people', async () => { await loadDemo(40); toast('Testkunden geladen'); go('/heute'); }))]),
-    h('div.row.between', {}, btn('App sperren', 'lock', lock), h('small.muted', {}, `${plural(S.customers.size, 'Kunde', 'Kunden')}${est?.usage ? ', belegt ' + bytes(est.usage) : ''}, Version 1.1.0`)));
+    h('div.row.between', {}, btn('App sperren', 'lock', lock), h('small.muted', {}, `${plural(S.customers.size, 'Kunde', 'Kunden')}${est?.usage ? ', belegt ' + bytes(est.usage) : ''}, Version 1.2.0`)));
 }
 
 /* ---------- Sicherung ---------- */
@@ -61,6 +62,7 @@ export function tables(cs, internal) {
     { name: 'Besuche', head: ['Datum', 'Uhrzeit', 'Kundennummer', 'Firma', 'Ort', 'Kontaktart', 'Ansprechpartner', 'Ergebnis', 'Neukunde', 'Demo', 'Auftragsnummer', 'Produkte', 'Notiz', ...(internal ? ['Interne Notiz'] : [])], rows: all(c => visitsOf(c.id)).sort((a, b) => b[1].date.localeCompare(a[1].date)).map(([c, v]) => [fmt(v.date), v.time, c.number, c.name, c.city, v.kind === 'telefon' ? 'Telefon' : 'Besuch', v.contactName, RESULTS[v.result], jn(v.isNew), jn(v.demo), v.orderNo, (v.items || []).map(i => `${i.qty} × ${i.name}`).join('; '), v.hideNote && !internal ? '' : v.note, ...(internal ? [v.internalNote] : [])]) },
     { name: 'Belege', head: ['Datum', 'Art', 'Auftragsnummer', 'Kundennummer', 'Firma', 'Ort', 'Positionen', 'Gesamt netto', 'Lieferung', 'Unterschrieben'], rows: all(c => docsOf(c.id)).map(([c, d]) => { const t = totals(d); return [fmt(d.date), TYPES[d.type], d.no, c.number, c.name, c.city, t.lines.map(l => `${l.qty} × ${l.name}`).join('; '), t.net, t.frei ? 'frei Haus' : 'unfrei', jn(d.signature)]; }) },
     { name: 'Wiedervorlagen', head: ['Datum', 'Kundennummer', 'Firma', 'Ort', 'Text', 'Erledigt am'], rows: all(c => followupsOf(c.id)).map(([c, f]) => [fmt(f.date), c.number, c.name, c.city, f.text, f.done ? fmt(f.doneAt) : '']) },
+    { name: 'Termine', head: ['Datum', 'Uhrzeit', 'Kundennummer', 'Firma', 'Ort', 'Notiz'], rows: all(c => apptsOf(c.id)).map(([c, a]) => [fmt(a.date), a.time, c.number, c.name, c.city, a.note]) },
     { name: 'Dateien', head: ['Datum', 'Kundennummer', 'Firma', 'Art', 'Nummer', 'Name'], rows: all(c => filesOf(c.id)).map(([c, f]) => [fmt(f.date), c.number, c.name, KINDS[f.kind], f.orderNo, f.name]) }
   ];
 }
@@ -70,7 +72,7 @@ export async function customerZip(c) {
   const p = progress('Export wird erstellt'); let b; try {
     const z = new Zip(); z.add('Kundenkartei.pdf', await cardPdf(c, { internal: true }));
     const clean = r => { const { _f, dev, thumb, ...x } = r; return x; };
-    z.add('Daten.json', JSON.stringify({ kunde: clean(c), ansprechpartner: contactsOf(c.id).map(clean), besuche: visitsOf(c.id).map(clean), wiedervorlagen: followupsOf(c.id).map(clean), belege: docsOf(c.id).map(clean), dateien: filesOf(c.id).map(clean) }, null, 2));
+    z.add('Daten.json', JSON.stringify({ kunde: clean(c), ansprechpartner: contactsOf(c.id).map(clean), besuche: visitsOf(c.id).map(clean), wiedervorlagen: followupsOf(c.id).map(clean), belege: docsOf(c.id).map(clean), termine: apptsOf(c.id).map(clean), touren: [...S.tours.values()].filter(t => t.stops?.some(s => s.c === c.id)).map(t => t.date), dateien: filesOf(c.id).map(clean) }, null, 2));
     z.add('Daten.xlsx', await writeXlsx(tables([c], true)).arrayBuffer()); await addFiles(z, 'Dateien', filesOf(c.id)); b = z.blob();
   } finally { p.done(); } await shareFile(b, `Datenauskunft ${folder(c)}.zip`, 'application/zip');
 }
