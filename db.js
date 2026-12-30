@@ -142,7 +142,7 @@ export const filesOf = cid => of('files', cid).filter(f => !f.pending);
 export const filesOfVisit = v => of('files', v.customerId).filter(f => f.visitId === v.id);
 export const sheetsOf = pid => [...S.files.values()].filter(f => f.productId === pid);
 
-export const DEFAULTS = { sellerName: 'Starck', sellerCode: '0055', rhythm: { A: 12, B: 26, C: 52 }, phoneCounts: false, reportMeta: true, lockAfter: 5 };
+export const DEFAULTS = { sellerName: 'Starck', sellerCode: '0055', rhythm: { A: 12, B: 26, C: 52 }, phoneCounts: false, reportMeta: true, lockAfter: 5, nextOrderNo: 350 };
 export const setting = k => S.settings.get(k)?.value ?? DEFAULTS[k];
 export const setSetting = (k, value) => put('settings', { id: k, value });
 

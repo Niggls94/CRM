@@ -5,12 +5,14 @@ import * as V from './views.js';
 import * as B from './visit.js';
 import * as A from './admin.js';
 import { importView } from './importer.js';
+import * as O from './orders.js';
 import { setPin, checkPin, checkPassword, setPassword, restore } from './backup.js';
 
 const routes = [
   [/^\/heute$/, V.home], [/^\/kunden$/, V.customers], [/^\/kunde\/neu(?:\/(\w+))?$/, w => V.editCustomer(null, w)], [/^\/kunde\/([\w-]+)$/, V.customer], [/^\/kunde\/([\w-]+)\/bearbeiten$/, V.editCustomer],
   [/^\/besuch$/, B.chooseCustomer], [/^\/besuch\/neu\/([\w-]+)$/, c => B.visitForm(c)], [/^\/besuch\/([\w-]+)$/, v => B.visitForm(null, v)],
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
+  [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
   [/^\/produkte$/, V.products], [/^\/produkt\/(neu|[\w-]+)$/, V.product], [/^\/gebiete$/, V.territoriesView], [/^\/gebiete\/vorschlaege$/, V.suggestions],
   [/^\/mehr$/, A.more], [/^\/sicherung$/, A.backupView], [/^\/uebergabe$/, A.handover], [/^\/einstellungen$/, A.settings], [/^\/import$/, importView]
 ];
@@ -28,7 +30,7 @@ export async function render(keep) {
   let el; try { el = await r[1](...r[0].slice(1)); } catch (e) { fail(e); el = h('div.panel', {}, h('h2', {}, 'Diese Seite lässt sich nicht anzeigen'), h('p', {}, e.message)); }
   if (my !== seq || !unlocked) return;
   const y = keep ? scrollY : scroll.get(path) || 0; cur = path;
-  const sec = ['/kunde', '/gebiet'].some(x => path.startsWith(x)) ? (path.startsWith('/gebiet') ? '/mehr' : '/kunden') : path.startsWith('/bericht') ? '/bericht/tag' : path.startsWith('/besuch') ? '/besuch' : path === '/heute' ? path : '/mehr';
+  const sec = ['/kunde', '/gebiet'].some(x => path.startsWith(x)) ? (path.startsWith('/gebiet') ? '/mehr' : '/kunden') : path.startsWith('/bericht') ? '/bericht/tag' : path.startsWith('/besuch') ? '/besuch' : path.startsWith('/beleg') ? '/kunden' : path === '/heute' ? path : '/mehr';
   const main = h('main', { tabindex: -1 }, el);
   $('#app').replaceChildren(h('nav', { 'aria-label': 'Hauptmenü' }, NAV.map(([p, i, t]) => h('a', { href: '#' + p, class: p === '/besuch' ? 'neu' : '', 'aria-current': sec === p ? 'page' : null }, icon(i), t))), main);
   scrollTo(0, y); if (!keep) main.focus({ preventScroll: true });

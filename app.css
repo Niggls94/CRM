@@ -81,3 +81,10 @@ progress{width:100%;height:12px;margin:14px 0;accent-color:var(--blau)}.viewer{d
 nav{inset:auto 0 0;width:auto;flex-direction:row;justify-content:space-around;padding:5px 5px calc(5px + var(--sab))}nav a{flex:1;padding:6px 1px;font-size:.73rem}nav a.neu{margin:0;order:0}nav a.neu .ic{width:1.45em;height:1.45em}
 .choice.four{grid-template-columns:1fr 1fr}.choice.scroll{margin:0 -15px;padding:3px 15px}.savebar{bottom:calc(63px + var(--sab));padding-bottom:9px}#toast{width:92vw}.kartei{padding:16px 15px}.panel{padding:15px}input,select,textarea{font-size:16.500px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.zahlen{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.netto{font-size:1.08rem}
+details>summary{cursor:pointer;min-height:32px}
+.sigpad{width:100%;height:auto;aspect-ratio:3/1;border:2px solid var(--blau);border-radius:8px;background:#fff;touch-action:none}
+.sig{max-width:340px;width:100%;border:1px solid var(--rand);border-radius:7px}
+.savebar{flex-wrap:wrap}
+@media (max-width:600px){.savebar{gap:6px}.savebar .btn{padding-left:10px;padding-right:10px;min-height:46px;font-size:.95rem}}

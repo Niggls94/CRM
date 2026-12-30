@@ -25,7 +25,7 @@ export function wrap(text, max, size, f = 'r') {
 const n = x => (Math.round(x * 100) / 100).toString();
 const rgb = c => [1, 3, 5].map(i => n(parseInt(c.slice(i, i + 2), 16) / 255)).join(' ');
 export class Pdf {
-  constructor(w = 595.28, h = 841.89, title = '') { this.w = w; this.h = h; this.title = title; this.pages = []; this.used = { r: new Set(), b: new Set() }; this.page(); }
+  constructor(w = 595.28, h = 841.89, title = '') { this.w = w; this.h = h; this.title = title; this.pages = []; this.used = { r: new Set(), b: new Set() }; this.images = []; this.page(); }
   page() { this.c = []; this.pages.push(this.c); }
   /** y = Grundlinie, von oben gemessen */
   text(s, x, y, { size = 9, f = 'r', color = '#000000', align = 'l', under } = {}) {
@@ -35,6 +35,9 @@ export class Pdf {
     if (under) this.line(x, y + size * .12, x + w, y + size * .12, color, size * .07);
     return w;
   }
+  /** JPEG einbinden; liefert die Nummer für image() */
+  addImage(data, w, h) { this.images.push({ data, w, h }); return 'I' + this.images.length; }
+  image(name, x, y, w, h) { this.c.push(`q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.h - y - h)} cm /${name} Do Q`); }
   rect(x, y, w, h, color) { this.c.push(`${rgb(color)} rg ${n(x)} ${n(this.h - y - h)} ${n(w)} ${n(h)} re f`); }
   line(x, y, x2, y2, color = '#cccccc', w = .5) { this.c.push(`${rgb(color)} RG ${n(w)} w ${n(x)} ${n(this.h - y)} m ${n(x2)} ${n(this.h - y2)} l S`); }
   bytes() {
@@ -54,7 +57,8 @@ export class Pdf {
       for (let i = 0; i < e.length; i += 100) { const p = e.slice(i, i + 100); cm += `${p.length} beginbfchar\n${p.map(([g, c]) => `<${hx(g)}> <${hx(c)}>`).join('\n')}\nendbfchar\n`; }
       obj(uni, '<<>>', cm + 'endcmap CMapName currentdict /CMap defineresource pop end end');
     }
-    const kids = this.pages.map(c => { const s = ++id, p = ++id; obj(s, '<<>>', c.join('\n') || ' '); obj(p, `<</Type/Page/Parent ${tree} 0 R/MediaBox[0 0 ${n(this.w)} ${n(this.h)}]/Resources<</Font<</r ${fonts.r} 0 R/b ${fonts.b} 0 R>>>>/Contents ${s} 0 R>>`); return p; });
+    const xo = this.images.map((im, i) => { const o = ++id; obj(o, `<</Type/XObject/Subtype/Image/Width ${im.w}/Height ${im.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode>>`, im.data); return `/I${i + 1} ${o} 0 R`; }).join('');
+    const kids = this.pages.map(c => { const s = ++id, p = ++id; obj(s, '<<>>', c.join('\n') || ' '); obj(p, `<</Type/Page/Parent ${tree} 0 R/MediaBox[0 0 ${n(this.w)} ${n(this.h)}]/Resources<</Font<</r ${fonts.r} 0 R/b ${fonts.b} 0 R>>/XObject<<${xo}>>>>/Contents ${s} 0 R>>`); return p; });
     obj(tree, `<</Type/Pages/Count ${kids.length}/Kids[${kids.map(k => k + ' 0 R').join(' ')}]>>`);
     obj(cat, `<</Type/Catalog/Pages ${tree} 0 R/Lang(de-DE)/ViewerPreferences<</DisplayDocTitle true>>>>`);
     obj(info, `<</Title<feff${[...this.title].map(c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')}>/Producer(MTI Kundenkartei)>>`);
