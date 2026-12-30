@@ -6,7 +6,7 @@ import { metaLine, itemsText } from './reports.js';
 import { customerZip, backupBanner } from './admin.js';
 import { docsOf, docRow, importCatalog, dec, unit, TYPES } from './orders.js';
 import { todayPanel, customerDates } from './tours.js';
-import { suggestPanel } from './planen.js';
+import { suggestPanel, wunschPanel } from './planen.js';
 import { mergeWith } from './oldorders.js';
 import { syncBanner } from './sync.js';
 import { geoOf, geocodeLater } from './geo.js';
@@ -40,7 +40,7 @@ export async function home() {
     drafts.map(d => h('div.banner', {}, h('span', {}, h('b', {}, `Angefangen: ${d.doc ? TYPES[d.type] : 'Bericht'}, ${S.customers.get(d.cid).name}`), h('small', {}, 'Deine Eingaben sind noch da.')), btn('Weiterschreiben', 'edit', () => go(d.doc ? (d.vid ? '/beleg/' + d.vid : `/beleg/neu/${d.type}/${d.cid}`) : d.vid ? '/besuch/' + d.vid : '/besuch/neu/' + d.cid)))),
     h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')),
     S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, h('div.row', { style: { 'justify-content': 'center' } }, btn('Alte Aufträge einlesen', 'file', () => go('/altbelege'), 'primary'), btn('Excel-Liste einlesen', 'file', () => go('/import'))), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
-    S.customers.size ? todayPanel(() => render(true)) : null, S.customers.size ? suggestPanel() : null, terrChips(draw), lists);
+    S.customers.size ? todayPanel(() => render(true)) : null, S.customers.size ? wunschPanel() : null, S.customers.size ? suggestPanel() : null, terrChips(draw), lists);
 }
 export function followRow(f, name) {
   const c = S.customers.get(f.customerId), late = f.date < today();
