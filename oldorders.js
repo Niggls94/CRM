@@ -7,19 +7,20 @@ import { go, render } from './main.js';
 import { top } from './views.js';
 import { dec, money, totals, nextNo, docsOf } from './orders.js';
 
-const clean = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
-const MAIL = /[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/u;
+export const clean = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+export const MAIL = /[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/u;
 const DUMMY = /^(angebot|bitte mit bildern|angebot,? bitte mit bildern|wie lieferadresse|dito|siehe links|s\. ?o\.?|-+)$/i;
 const phoneOk = s => { s = clean(s).replace(/^(tel(efon)?|mobil|handy)[.:\s]*/i, ''); return /^49\d{8,}$/.test(s) ? '+' + s : s; };
 /** "Frau Meier" und "Birgit Meier" sind beim selben Kunden dieselbe Person. */
-const samePerson = (a, b) => { a = person(a); b = person(b); if (!a || !b) return false; const [x, y] = a.length < b.length ? [a, b] : [b, a]; return a === b || (!x.includes(' ') && y.split(' ').at(-1) === x); };
+export const samePerson = (a, b) => { a = person(a); b = person(b); if (!a || !b) return false; const [x, y] = a.length < b.length ? [a, b] : [b, a]; return a === b || (!x.includes(' ') && y.split(' ').at(-1) === x); };
 const person = s => norm(s).replace(/^(herrn?|frau|hr|fr)\s+/, '').trim();
 
 /* ---------- PDF lesen ---------- */
 let worker;
-async function readPages(data) {
+export async function readPages(data, info) {
   const lib = await pdfLib(); worker ??= new lib.PDFWorker(); const task = lib.getDocument({ data, worker, isEvalSupported: false }), d = await task.promise, pages = [];
   try {
+    if (info) { const c = (await d.getMetadata().catch(() => null))?.info?.CreationDate?.match(/^D:(\d{4})(\d{2})(\d{2})/); if (c) info.date = `${c[1]}-${c[2]}-${c[3]}`; }
     for (let i = 1; i <= Math.min(d.numPages, 20); i++) {
       const p = await d.getPage(i), v = p.getViewport({ scale: 1 }), r = p.streamTextContent().getReader(), t = [];
       for (; ;) { const { value, done } = await r.read(); if (done) break; for (const x of value.items) if (x.str?.trim()) t.push({ s: x.str.normalize('NFC').trim(), x: x.transform[4], y: v.height - x.transform[5], w: x.width, h: Math.abs(x.transform[3]) || x.height, r: x.transform[4] + x.width }); }
@@ -31,14 +32,15 @@ async function readPages(data) {
 const joinLine = l => clean(l.sort((a, b) => Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x).reduce((o, i, n) => o + (n && !(Math.abs(l[n - 1].y - i.y) <= 4 && i.x - l[n - 1].r < i.h * .13) ? ' ' : '') + i.s, ''));
 
 /* Erkennung am Inhalt: Es zählt, was in einer Zeile steht, nicht nur, wo sie steht. */
-const STR = '(?:stra(?:ß|ss)e|str\\.?|platz|weg|allee|gasse|ring|damm|ufer|markt|hof|berg|graben|wall|chaussee|steig|pfad|höhe|park|tor)', NR = '\\d+\\s*[a-z]?(?:\\s*[-/+]\\s*\\d+\\s*[a-z]?)*', FORM = '(?:g?gmbh|ggmbh|mbh|ag|kg|kgaa|ohg|gbr|e\\.?\\s?v\\.?|e\\.?\\s?g\\.?|se|ug|co\\.?|stiftung|aör|kdör)', AM = '(?:Am|An der|An den|An dem|Auf der|Auf dem|Im|In der|In den|Zum|Zur|Alte[rs]?|Neue[rs]?|Hinter der|Vor dem|Unter den)';
+export const FORM = '(?:g?gmbh|ggmbh|mbh|ag|kg|kgaa|ohg|gbr|e\\.?\\s?v\\.?|e\\.?\\s?g\\.?|se|ug|co\\.?|stiftung|aör|kdör)';
+const STR = '(?:stra(?:ß|ss)e|str\\.?|platz|weg|allee|gasse|ring|damm|ufer|kai|markt|hof|berg|graben|wall|chaussee|steig|pfad|höhe|park|tor)', NR = '\\d+\\s*[a-z]?(?:\\s*[-/+]\\s*\\d+\\s*[a-z]?)*', AM = '(?:Am|An der|An den|An dem|Auf der|Auf dem|Im|In der|In den|Zum|Zur|Alte[rs]?|Neue[rs]?|Hinter der|Vor dem|Unter den)';
 const STREET = `(?:${AM}\\s+)?(?:(?!${FORM}(?:\\s|$))[\\p{L}.\\-]+\\s+)?${STR}\\s*${NR}|(?:${AM}\\s+)?[\\p{L}.\\-]*${STR}\\s*${NR}`;
 const isStreet = l => new RegExp(`^(?:${STREET})\\b`, 'iu').test(l) || (new RegExp(`^${AM}\\s+[\\p{L}\\-]+(?:\\s+${NR})?$`, 'iu').test(l));
 const WHO = /^(?:z\.?\s?hd\.?(?:\s?v(?:on|\.)?)?:?\s*)?(?:herrn?|frau|hr\.|fr\.|familie)\s+\p{L}/iu, TEL = /(?:(?:tel(?:efon)?|fon|mobil|handy|durchwahl)[.:\s]*)?(\+?\(?\d[\d\s\/().\-]{5,}\d)/i;
 const telIn = l => { const m = l.match(TEL); return m && m[1].replace(/\D/g, '').length > 5 && !/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(m[1].trim()) ? m : null; };
-const nicePerson = s => clean(s).replace(/^z\.?\s?hd\.?(\s?v(on|\.)?)?:?\s*/i, '').replace(/^herrn\s/i, 'Herr ').replace(/^hr\.\s*/i, 'Herr ').replace(/^fr\.\s*/i, 'Frau ');
+export const nicePerson = s => clean(s).replace(/^z\.?\s?hd\.?(\s?v(on|\.)?)?:?\s*/i, '').replace(/^herrn\s/i, 'Herr ').replace(/^hr\.\s*/i, 'Herr ').replace(/^fr\.\s*/i, 'Frau ');
 /** Ordnet die Zeilen eines Adressblocks zu, auch wenn sie im falschen Feld stehen. */
-function sortLines(b) {
+export function sortLines(b) {
   const o = { name: '', name2: [], street: '', zip: '', city: '', contact: '', phone: '', shipDay: '' }; let first = true;
   for (const key of ['name', 'street', 'city', 'contact', 'phone', 'email', 'shipDay']) for (let l of b[key] || []) {
     l = clean(l.replace(MAIL, '')).replace(/^[,;\/ ]+|[,;\/ ]+$/g, ''); if (!l || DUMMY.test(l)) continue;
@@ -109,7 +111,7 @@ function parseTable({ w, t }, out) {
   const rb = below.find(i => /^Rabatt [\d,.]+ ?%$/i.test(i.s)); if (rb) out.disc = rb.s.replace(/[^\d,.]/g, ''); if (below.some(i => /erfolgt frei Haus/i.test(i.s))) out.delivery = 'frei';
 }
 /** Fasst Textstücke zu Abschnitten zusammen, die auf einer Zeile dicht beieinander stehen. */
-function segments(t) {
+export function segments(t) {
   const out = []; for (const i of [...t].sort((a, b) => Math.abs(a.y - b.y) > 2 ? a.y - b.y : a.x - b.x)) { const q = out.at(-1); if (q && Math.abs(q.y - i.y) <= 2 && i.x - q.r < i.h * .9 && i.x >= q.x) { q.s = clean(q.s + (i.x - q.r < i.h * .13 ? '' : ' ') + i.s); q.r = i.r; } else out.push({ ...i }); } return out;
 }
 /** Angebote und Aufträge im Briefaufbau: Anschriftfeld oben links, Kopfdaten rechts, Tabelle mit Position und Menge. */
@@ -136,8 +138,8 @@ function letterTable({ w, t }, out) {
 }
 /** Zerlegt "Firma, Straße 1, 12345 Ort (Herr X).pdf", auch mit Unterstrichen und ohne Kommas. */
 export function parseName(file, firm = '') {
-  let s = file.normalize('NFC').replace(/\.pdf$/i, '').replace(/\s*(\(\d+\)|-?\s*kopie)$/i, ''); const m = s.match(/^(.*?)(?:^|[^\d])(\d{5})(?!\d)[\s_,]*(.*)$/), o = { name: '', name2: '', street: '', zip: '', city: '', contact: '', more: [], full: '', angebot: /angebot/i.test(s) };
-  const nice = x => clean(x.replace(/(\d)[_:](?=\d)/g, '$1/').replace(/_/g, ' ').replace(/\b(GmbH|AG|SE|UG)\s+Co\b/gi, '$1 & Co')).replace(/^[\s,;()\-]+|[\s,;(\-]+$/g, '');
+  let s = file.normalize('NFC').replace(/\.pdf$/i, '').replace(/\s*(\(\d+\)|-?\s*kopie)$/i, ''); const m = s.match(/^(.*?)(?:^|[^\d])(?:(?:D|DE)\s?-\s?)?(\d{5})(?!\d)[\s_,]*(.*)$/), o = { name: '', name2: '', street: '', zip: '', city: '', contact: '', more: [], full: '', angebot: /angebot/i.test(s) };
+  const nice = x => clean(x.replace(/(\d)\s?[_:]{1,2}\s?(?=\d)/g, '$1/').replace(/_/g, ' ').replace(/\b(GmbH|AG|SE|UG)\s+Co\b/gi, '$1 & Co')).replace(/^[\s,;()\-]+|[\s,;(\-]+$/g, '');
   const people = x => [...x.matchAll(/(?:\b(?:Herrn?|Frau)|\b(?:Hr|Fr)\.)\s*(?:(?:Dr|Prof|Dipl)\.?[\s-]*)*[\p{L}\-]+(?:\s+(?!(?:Herrn?|Frau|Hr|Fr|und|Tel|Angebot|Auftrag|vom)\b)[\p{Lu}][\p{L}\-]+)?/giu)].map(a => nicePerson(a[0].replace(/^(hr|fr)\.(?=\S)/i, '$1. ')));
   const tail = nice(m ? m[3] : s), ps = people(tail); o.contact = ps[0] || ''; o.more = ps.slice(1); if (!m) return o;
   o.zip = m[2]; o.city = nice(tail.replace(/[\s,(]*(?:\b(?:Herrn?|Frau)\b|\b(?:Hr|Fr)\.|\bangebot|\bauftrag|\bkopie|\d|\().*$/iu, ''));

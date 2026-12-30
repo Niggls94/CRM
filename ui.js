@@ -125,6 +125,7 @@ export async function openFile(f, redraw = () => { }) {
   let url; const box = h('div.viewer');
   if (/^image\//.test(f.mime)) { url = URL.createObjectURL(new Blob([data], { type: f.mime })); box.append(h('img', { src: url, alt: f.name })); }
   else if (f.mime === 'application/pdf' || /\.pdf$/i.test(f.name)) setTimeout(() => viewPdf(data, box).catch(e => { console.warn(e); box.append(h('p', {}, 'Die Vorschau klappt auf diesem Gerät nicht. Über "Teilen" lässt sich die Datei öffnen.')); }), 50);
+  else if (/^text\/plain/.test(f.mime)) box.append(h('div.pre.mailtext', {}, new TextDecoder().decode(data)));
   else box.append(h('p', {}, 'Für diese Dateiart gibt es keine Vorschau. Über "Teilen" lässt sie sich in einer anderen App öffnen.'));
   const r = await dialog(f.name, close => h('div', {}, box, h('div.row.end', {},
     btn('Löschen', 'trash', async () => { if (await confirm('Datei löschen?', f.name, 'Löschen', true)) { await purge([['files', f.id]]); close('x'); } }, 'quiet danger'),
@@ -135,7 +136,7 @@ export async function openFile(f, redraw = () => { }) {
 export async function editFile(f) {
   const o = { ...f };
   const ok = await dialog('Angaben zur Datei', h('div.stack', {}, field('Name', input(o, 'name')), field('Datum', input(o, 'date', { type: 'date' })),
-    !f.productId && h('div.field', {}, h('span.lab', {}, 'Art'), choice('Art', ['datei', 'foto', 'angebot', 'auftrag'].map(k => [k, KINDS[k]]), o.kind, v => { o.kind = v; })),
+    !f.productId && h('div.field', {}, h('span.lab', {}, 'Art'), choice('Art', ['datei', 'mail', 'foto', 'angebot', 'auftrag'].map(k => [k, KINDS[k]]), o.kind, v => { o.kind = v; })),
     !f.productId && field('Angebots- oder Auftragsnummer', input(o, 'orderNo', { inputmode: 'numeric' }))), [['Abbrechen', false], ['Speichern', true, 'primary']]);
   if (ok) await putAll([['files', { ...o, name: o.name.trim() || f.name, date: o.date || f.date }]]);
 }

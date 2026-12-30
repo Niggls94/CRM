@@ -153,7 +153,7 @@ export const setSetting = (k, value) => put('settings', { id: k, value });
 const cache = new Map(), searchC = new Map();
 export const VISIT_MODES = { termin: 'Nur mit Termin', bevorzugt: 'Termin bevorzugt', spontan: 'Spontan möglich', nurspontan: 'Nur spontan' };
 export const RESULTS = { bestellung: 'Bestellung', angebot: 'Angebot nötig', kein: 'Kein Bedarf', nicht: 'Nicht erreicht' };
-export const KINDS = { foto: 'Foto', datei: 'Datei', angebot: 'Angebot', auftrag: 'Auftrag', datenblatt: 'Datenblatt' };
+export const KINDS = { foto: 'Foto', datei: 'Datei', angebot: 'Angebot', auftrag: 'Auftrag', datenblatt: 'Datenblatt', mail: 'Mail' };
 /** Letzter Besuch, nächster fälliger Besuch und Status eines Kunden. */
 export function info(c) {
   let i = cache.get(c.id);
@@ -196,7 +196,7 @@ export function territorySuggester() {
 const FORM = /\b(gmbh|mbh|ag|kg|co|ev|e v|ggmbh|gug|ug|ohg|gbr|stiftung)\b/g;
 export const nameKey = s => norm(s).replace(FORM, '').replace(/\s+/g, '');
 export const streetKey = s => norm(s).replace(/strasse|str\b/g, 'str').replace(/\s+/g, '');
-export const phoneKey = s => { const d = String(s || '').replace(/\D/g, '').replace(/^(0049|49|0)/, ''); return d.length > 6 ? d : ''; };
+export const phoneKey = s => { const d = String(s || '').replace(/\D/g, '').replace(/^(0049|49)?0?/, ''); return d.length > 6 ? d : ''; };
 export function dupIndex(list = S.customers.values()) {
   const m = new Map(); const setK = (k, c) => { if (!m.has(k)) m.set(k, c); };
   const keys = c => ({

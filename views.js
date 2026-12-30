@@ -84,7 +84,7 @@ export async function customer(id) {
   const phone = c.phone || ks.find(k => k.phone || k.mobile)?.phone || ks.find(k => k.mobile)?.mobile;
   const addFiles = async (accept, kind) => {
     const l = await pick(accept); if (!l.length) return; const o = { customerId: id, kind, date: today(), orderNo: '' };
-    if (kind !== 'foto') { const ok = await dialog(plural(l.length, 'Datei', 'Dateien') + ' ablegen', h('div.stack', {}, h('div.field', {}, h('span.lab', {}, 'Was ist das?'), choice('Art', ['datei', 'angebot', 'auftrag', 'foto'].map(k => [k, KINDS[k]]), o.kind, v => { o.kind = v; })), field('Datum', input(o, 'date', { type: 'date' })), field('Angebots- oder Auftragsnummer', input(o, 'orderNo', { inputmode: 'numeric' }))), [['Abbrechen', false], ['Ablegen', true, 'primary']]); if (!ok) return; }
+    if (kind !== 'foto') { const ok = await dialog(plural(l.length, 'Datei', 'Dateien') + ' ablegen', h('div.stack', {}, h('div.field', {}, h('span.lab', {}, 'Was ist das?'), choice('Art', ['datei', 'mail', 'angebot', 'auftrag', 'foto'].map(k => [k, KINDS[k]]), o.kind, v => { o.kind = v; })), field('Datum', input(o, 'date', { type: 'date' })), field('Angebots- oder Auftragsnummer', input(o, 'orderNo', { inputmode: 'numeric' }))), [['Abbrechen', false], ['Ablegen', true, 'primary']]); if (!ok) return; }
     const r = await storeFiles(l, { ...o, date: o.date || today() }); if (r.length) toast(plural(r.length, 'Datei abgelegt', 'Dateien abgelegt')); redraw();
   };
   const hist = h('div'), drawH = () => {
@@ -104,7 +104,7 @@ export async function customer(id) {
       h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Wiedervorlagen'), btn('Neu', 'plus', async () => { if (await followDialog(id)) redraw(); }, 'quiet')), open.length ? open.map(f => followRow(f)) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
       c.notes && h('section.panel', {}, h('h2', {}, 'Notizen'), h('p.pre', {}, c.notes))),
     h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Verlauf'), h('div.row', {}, btn('Foto', 'camera', () => addFiles('image/*', 'foto')), btn('Datei', 'file', () => addFiles('', 'datei')))),
-      choice('Verlauf filtern', [['', 'Alles'], ['besuch', 'Besuche und Berichte'], ['angebot', 'Angebote'], ['auftrag', 'Aufträge'], ['foto', 'Fotos'], ['datei', 'Dateien']], histFilter, v => { histFilter = v; drawH(); }, { cls: 'scroll' }), hist),
+      choice('Verlauf filtern', [['', 'Alles'], ['besuch', 'Besuche und Berichte'], ['angebot', 'Angebote'], ['auftrag', 'Aufträge'], ['mail', 'Mails'], ['foto', 'Fotos'], ['datei', 'Dateien']], histFilter, v => { histFilter = v; drawH(); }, { cls: 'scroll' }), hist),
     h('section.panel', {}, h('h2', {}, 'Verwalten und Datenschutz'), h('p.muted', { style: { 'margin-bottom': '10px' } }, 'Auf Anfrage alle Daten dieses Kunden herausgeben oder endgültig löschen.'), h('div.row', {}, btn('Daten exportieren', 'share', () => customerZip(c)), btn('Mit anderem Kunden zusammenlegen', 'people', () => mergeWith(c)), btn('Endgültig löschen', 'trash', () => delCustomer(c), 'quiet danger'))));
 }
 function visitEntry(v, redraw) {
