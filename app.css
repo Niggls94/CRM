@@ -119,5 +119,9 @@ main:has(.kartenseite){max-width:none}
 @media(max-width:699px){.karteninfo .panel{padding:12px;gap:9px}.karteninfo .btn{min-height:44px;padding:7px 11px;font-size:.95rem}.karteninfo .facts div{padding:4px 0}.tag-zelle{font-size:.6rem}.tag-zelle span{padding:1px}}
 .kleinliste{margin:0;padding-left:20px;font-size:.92rem}.altbeleg h2{overflow-wrap:anywhere}
 .konflikt{border-top:1px solid #e1e6f0;padding-top:12px;display:grid;gap:9px}.fassung{text-align:left;border:1px solid var(--rand);border-radius:8px;background:#fff;padding:10px 13px;display:grid;gap:3px;align-content:start;min-height:56px;overflow-wrap:anywhere}.fassung .pre{max-height:180px;overflow:auto}
-@media(min-width:800px){.pdfneben{position:sticky;top:62px;max-height:calc(100dvh - 210px);overflow:auto}}.viewer.gross{overflow:auto;justify-items:start}.viewer.gross .pdfpage{max-width:none;width:220%}.hinweis.row{margin:0}
-@media(max-width:799px){.pdfneben{order:-1;max-height:42vh;overflow:auto}}
+.hinweis.row{margin:0}
+dialog.xl{width:min(1700px,calc(100vw - 20px));height:calc(100dvh - 24px - var(--sat));max-height:none}dialog.xl[open]{display:flex;flex-direction:column}dialog.xl .dbody{flex:1;min-height:0;display:flex;flex-direction:column;padding-bottom:6px}dialog.xl .dbody>*{flex:1;min-height:0}
+.nebeneinander{display:grid;gap:18px;grid-template-columns:minmax(300px,2fr) minmax(0,3.4fr)}.nebeneinander>*{min-height:0;overflow:auto}.nebeneinander>:first-child{padding:3px 6px 10px 3px;align-content:start}
+.pdfneben{display:flex;flex-direction:column}.pdfneben>.pdfpane{flex:1;min-height:0}.pdfpane{display:flex;flex-direction:column;min-height:0;border:1px solid var(--rand);border-radius:8px;overflow:hidden}.pdfleiste{display:flex;align-items:center;gap:4px;background:var(--hell);padding:3px 6px}.pdfleiste .iconbtn{font-size:1.6rem;line-height:1}.stufe{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
+.pdfroll{flex:1;min-height:0;overflow:auto;background:#dfe4ee;padding:10px;-webkit-overflow-scrolling:touch}.pdfseite{display:block;margin:0 auto 10px;background:#fff}
+@media(max-width:899px){.nebeneinander{grid-template-columns:minmax(0,1fr);grid-template-rows:46% minmax(0,1fr);gap:10px}.pdfneben{order:-1}dialog.xl .dhead{padding:6px 6px 4px 14px}dialog.xl .dbody{padding:0 10px 4px}dialog.xl .dfoot{padding:8px 12px 12px}}

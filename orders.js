@@ -35,7 +35,7 @@ export function totals(d) {
 }
 const docs = () => [...S.documents.values()];
 export const docsOf = cid => docs().filter(d => d.customerId === cid).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-export const docTitle = d => d.type === 'auftrag' ? `Auftrag ${d.no || 'ohne Nummer'}` : 'Angebot';
+export const docTitle = d => d.type === 'auftrag' ? `Auftrag ${d.no || d.ref || 'ohne Nummer'}` : ['Angebot', d.ref].filter(Boolean).join(' ');
 /** Eingelesene Altbelege zählen nur mit, wenn ihre Nummer zur laufenden Reihe passt. */
 export const nextNo = () => Math.max(setting('nextOrderNo') || 350, ...docs().filter(d => d.type === 'auftrag' && (!d.imported || +d.no < (setting('nextOrderNo') || 350) + 500)).map(d => (parseInt(d.no) || 0) + 1));
 const addrOf = c => ({

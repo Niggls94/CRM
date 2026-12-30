@@ -105,6 +105,21 @@ export async function viewPdf(data, box) {
     box.append(c); await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
   }
 }
+/** PDF mit Zoom. Merkt sich die gewählte Größe, zeichnet bei jeder Stufe scharf nach. */
+let paneZoom = 0;
+export function pdfPane(get, full) {
+  const roll = h('div.pdfroll', {}, h('p.muted', {}, 'Wird geöffnet')), lab = h('span.stufe', { role: 'status' }), STEP = [.5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4]; let task, doc, z = 0, run = 0, dead = false;
+  const draw = async () => {
+    const my = ++run, W = Math.max(200, roll.clientWidth - 20), fx = roll.scrollWidth ? (roll.scrollLeft + roll.clientWidth / 2) / roll.scrollWidth : 0, fy = roll.scrollHeight ? (roll.scrollTop + roll.clientHeight / 2) / roll.scrollHeight : 0, again = !!roll.querySelector('canvas'); lab.textContent = Math.round(z * 100) + ' %';
+    const cs = []; for (let i = 1; i <= Math.min(doc.numPages, 30); i++) { const p = await doc.getPage(i), v0 = p.getViewport({ scale: 1 }), w = W * z, ht = w * v0.height / v0.width, r = Math.min(Math.max(1, devicePixelRatio || 1), 2, Math.sqrt(15e6 / (w * ht))), v = p.getViewport({ scale: w / v0.width * r }), c = h('canvas.pdfseite', { width: Math.floor(v.width), height: Math.floor(v.height), role: 'img', 'aria-label': `Seite ${i}`, style: { width: w + 'px', height: ht + 'px' } }); if (my !== run || dead) return; cs.push([p, v, c]); }
+    roll.replaceChildren(...cs.map(x => x[2])); if (again) { roll.scrollLeft = fx * roll.scrollWidth - roll.clientWidth / 2; roll.scrollTop = fy * roll.scrollHeight - roll.clientHeight / 2; }
+    for (const [p, v, c] of cs) { if (my !== run || dead) return; await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; }
+  };
+  const to = d => { if (!doc) return; z = d > 0 ? STEP.find(s => s > z + .01) || 4 : [...STEP].reverse().find(s => s < z - .01) || .5; paneZoom = z; return draw(); };
+  const el = h('div.pdfpane', {}, h('div.pdfleiste', {}, h('button.iconbtn', { type: 'button', 'aria-label': 'Kleiner', onclick: act(() => to(-1)) }, '−'), lab, h('button.iconbtn', { type: 'button', 'aria-label': 'Größer', onclick: act(() => to(1)) }, '+'), full ? btn('Ganz groß', 'eye', full, 'quiet') : null), roll);
+  setTimeout(async () => { try { await pdfLib(); const data = await get(); if (dead) return; task = pdfjs.getDocument({ data, isEvalSupported: false }); doc = await task.promise; if (dead) return; z = paneZoom || Math.max(1, Math.min(2.5, 640 / roll.clientWidth)); await draw(); } catch (e) { if (dead) return; console.warn(e.message); roll.replaceChildren(h('p', {}, 'Diese Datei lässt sich nicht anzeigen.')); } }, 60);
+  el.stop = () => { dead = true; task?.destroy().catch(() => { }); }; return el;
+}
 export async function openFile(f, redraw = () => { }) {
   const data = await blob(f.id); if (!data) return toast('Der Inhalt dieser Datei fehlt auf diesem Gerät.');
   let url; const box = h('div.viewer');
