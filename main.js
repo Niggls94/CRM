@@ -7,6 +7,7 @@ import * as A from './admin.js';
 import { importView } from './importer.js';
 import * as O from './orders.js';
 import * as T from './tours.js';
+import { oldOrders, duplicates } from './oldorders.js';
 import { setPin, checkPin, checkPassword, setPassword, restore } from './backup.js';
 
 const routes = [
@@ -14,6 +15,7 @@ const routes = [
   [/^\/besuch$/, B.chooseCustomer], [/^\/besuch\/neu\/([\w-]+)$/, c => B.visitForm(c)], [/^\/besuch\/([\w-]+)$/, v => B.visitForm(null, v)],
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
   [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
+  [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates],
   [/^\/karte$/, () => T.mapPage()], [/^\/karte\/(kunde|setzen)\/([\w-]+)$/, T.mapPage], [/^\/ortung$/, T.geoSetup], [/^\/tour\/([\d-]{10})$/, T.tourPage], [/^\/kalender(?:\/(woche|monat)(?:\/([\d-]{10}))?)?$/, T.calendar], [/^\/hotelwoche\/([\d-]{10})$/, T.hotelWeek],
   [/^\/produkte$/, V.products], [/^\/produkt\/(neu|[\w-]+)$/, V.product], [/^\/gebiete$/, V.territoriesView], [/^\/gebiete\/vorschlaege$/, V.suggestions],
   [/^\/mehr$/, A.more], [/^\/sicherung$/, A.backupView], [/^\/uebergabe$/, A.handover], [/^\/einstellungen$/, A.settings], [/^\/import$/, importView]

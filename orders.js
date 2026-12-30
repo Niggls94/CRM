@@ -34,8 +34,9 @@ export function totals(d) {
 }
 const docs = () => [...S.documents.values()];
 export const docsOf = cid => docs().filter(d => d.customerId === cid).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-export const docTitle = d => d.type === 'auftrag' ? `Auftrag ${d.no}` : 'Angebot';
-const nextNo = () => Math.max(setting('nextOrderNo') || 350, ...docs().filter(d => d.type === 'auftrag').map(d => (parseInt(d.no) || 0) + 1));
+export const docTitle = d => d.type === 'auftrag' ? `Auftrag ${d.no || 'ohne Nummer'}` : 'Angebot';
+/** Eingelesene Altbelege zählen nur mit, wenn ihre Nummer zur laufenden Reihe passt. */
+export const nextNo = () => Math.max(setting('nextOrderNo') || 350, ...docs().filter(d => d.type === 'auftrag' && (!d.imported || +d.no < (setting('nextOrderNo') || 350) + 500)).map(d => (parseInt(d.no) || 0) + 1));
 const addrOf = c => ({
   ship: c.shipStreet || c.shipCity || c.shipName ? { name: c.shipName || c.name, name2: '', street: c.shipStreet || '', zip: c.shipZip || '', city: c.shipCity || '' } : { name: c.name, name2: c.name2 || '', street: c.street || '', zip: c.zip || '', city: c.city || '' },
   bill: { name: c.name, name2: c.name2 || '', street: c.street || '', zip: c.zip || '', city: c.city || '' }
@@ -55,7 +56,7 @@ export async function documents() {
     if (r.length) list.replaceChildren(...r.map(d => docRow(d, true))); else list.replaceChildren(empty('Noch nichts erfasst.'));
   }; draw();
   return h('div.stack', {}, top('Angebote und Aufträge', '/mehr'),
-    h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/kunde/auftrag'), 'primary big'), btn('Neues Angebot', 'plus', () => go('/beleg/kunde/angebot'), 'big')),
+    h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/kunde/auftrag'), 'primary big'), btn('Neues Angebot', 'plus', () => go('/beleg/kunde/angebot'), 'big')), h('div', {}, btn('Alte Belege einlesen', 'file', () => go('/altbelege'))),
     choice('Art', [['', 'Alle'], ['auftrag', 'Aufträge'], ['angebot', 'Angebote']], lf, v => { lf = v; draw(); }), list);
 }
 export async function chooseDocCustomer(type) {
@@ -64,7 +65,15 @@ export async function chooseDocCustomer(type) {
 
 /* ---------- Formular ---------- */
 export const newDoc = (type, cid) => docForm(type, cid);
-export const editDoc = id => docForm(null, null, id);
+export const editDoc = id => S.documents.get(id)?.imported ? oldDoc(S.documents.get(id)) : docForm(null, null, id);
+/** Eingelesener Altbeleg: Das Original-PDF bleibt unverändert, deshalb nur ansehen, teilen oder löschen. */
+async function oldDoc(d) {
+  const c = S.customers.get(d.customerId), t = totals(d), box = h('div.viewer'), data = d.fileId && await blob(d.fileId);
+  setTimeout(() => data ? viewPdf(data, box).catch(() => { box.textContent = 'Die Vorschau klappt auf diesem Gerät nicht.'; }) : box.replaceChildren('Der Inhalt dieser Datei fehlt auf diesem Gerät.'), 40);
+  return h('div.stack', {}, top(`${docTitle(d)}, ${c?.name || ''}`, '/kunde/' + d.customerId), h('p.muted', {}, `Eingelesener Beleg vom ${fmt(d.date)}. Das Original bleibt unverändert.`),
+    h('section.panel', {}, h('h2', {}, 'Artikel'), t.lines.length ? t.lines.map(l => h('div.item', {}, h('span', {}, h('b', {}, `${l.qty} × ${l.name}`), h('small.muted', {}, [l.sku, l.extra, `je ${unit(l.unitPrice || 0)} €`].filter(Boolean).join(', '))), h('b', {}, money(l.net || 0) + ' €'))) : h('p.muted', {}, 'Keine Artikel erkannt.'), t.lines.length ? h('div.row.between', { style: { 'margin-top': '10px' } }, h('b', {}, 'Gesamt netto'), h('b', {}, money(t.net) + ' €')) : null),
+    h('section.panel', {}, box), h('div.row', {}, btn('PDF teilen', 'share', () => shareDoc(d), 'primary'), btn('Beleg löschen', 'trash', async () => { if (await confirm(`${docTitle(d)} löschen?`, 'Der Beleg und sein PDF werden endgültig gelöscht. Der Kunde bleibt.', 'Löschen', true)) { await removeDoc(d); go('/kunde/' + d.customerId); } }, 'quiet danger')));
+}
 async function docForm(type, cid, id) {
   const old = id && S.documents.get(id); if (old) { cid = old.customerId; type = old.type; }
   const c = S.customers.get(cid); if (!c || (id && !old)) return h('div.panel.stack', {}, h('h1', {}, 'Diesen Beleg gibt es nicht mehr'), btn('Zur Übersicht', 'report', () => go('/belege')));
@@ -141,7 +150,7 @@ async function docForm(type, cid, id) {
     h('div.savebar', {}, btn('Verwerfen', '', discard), btn('Ansehen', 'eye', preview), btn('Speichern', 'check', () => save(false)), btn('Speichern und teilen', 'share', () => save(true), 'primary')));
 }
 
-const fileName = d => safeName(`${d.type === 'auftrag' ? 'Auftrag ' + d.no : 'Angebot'} ${d.ship.name || ''} ${fmt(d.date)}`) + '.pdf';
+const fileName = d => d.imported && S.files.get(d.fileId)?.name || safeName(`${d.type === 'auftrag' ? 'Auftrag ' + d.no : 'Angebot'} ${d.ship.name || ''} ${fmt(d.date)}`) + '.pdf';
 export async function shareDoc(d) {
   const f = d.fileId && S.files.get(d.fileId), data = f ? await blob(f.id) : await docPdf(d);
   await shareFile(data, fileName(d), 'application/pdf');

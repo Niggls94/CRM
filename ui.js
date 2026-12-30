@@ -94,8 +94,9 @@ export async function shareFile(data, name, mime) {
 }
 export function save(f, name) { const u = URL.createObjectURL(f), a = h('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(`${name} gespeichert`); }
 let pdfjs;
+export async function pdfLib() { pdfjs ??= await import('./pdf.min.js'); pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js'; return pdfjs; }
 export async function viewPdf(data, box) {
-  pdfjs ??= await import('./pdf.min.js'); pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+  await pdfLib();
   const d = await pdfjs.getDocument({ data: data.slice(0), isEvalSupported: false }).promise;
   const w = Math.min(box.clientWidth || 800, 1100), r = Math.min(2, devicePixelRatio || 1);
   for (let i = 1; i <= Math.min(d.numPages, 40); i++) {

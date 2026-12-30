@@ -117,3 +117,4 @@ main:has(.kartenseite){max-width:none}
 @media(max-width:699px){.karte{height:max(340px,calc(100dvh - 330px))}nav a{font-size:.66rem;letter-spacing:-.01em}.karteninfo{left:6px;bottom:24px;width:calc(100% - 12px)}.tag-zelle{min-height:66px;padding:3px;font-size:.62rem}.tag-zelle span{padding:1px 2px}.kartenseite .top .btn{padding:9px 11px}}
 .karteninfo .facts{grid-template-columns:repeat(auto-fit,minmax(138px,1fr))}
 @media(max-width:699px){.karteninfo .panel{padding:12px;gap:9px}.karteninfo .btn{min-height:44px;padding:7px 11px;font-size:.95rem}.karteninfo .facts div{padding:4px 0}.tag-zelle{font-size:.6rem}.tag-zelle span{padding:1px}}
+.kleinliste{margin:0;padding-left:20px;font-size:.92rem}.altbeleg h2{overflow-wrap:anywhere}

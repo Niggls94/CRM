@@ -6,6 +6,7 @@ import { metaLine, itemsText } from './reports.js';
 import { customerZip, backupBanner } from './admin.js';
 import { docsOf, docRow, importCatalog, dec, unit, TYPES } from './orders.js';
 import { todayPanel, customerDates } from './tours.js';
+import { mergeWith } from './oldorders.js';
 import { geoOf, geocodeLater } from './geo.js';
 
 export const back = (to, label = 'Zurück') => h('a.iconbtn', { href: '#' + to, 'aria-label': label }, icon('back'));
@@ -36,7 +37,7 @@ export async function home() {
   return h('div.stack', {}, h('div.top', {}, h('div', { style: { flex: 1 } }, h('h1', {}, fmtLong(t)), h('p.muted', {}, 'Kalenderwoche ' + kw(t)))), banner,
     drafts.map(d => h('div.banner', {}, h('span', {}, h('b', {}, `Angefangen: ${d.doc ? TYPES[d.type] : 'Bericht'}, ${S.customers.get(d.cid).name}`), h('small', {}, 'Deine Eingaben sind noch da.')), btn('Weiterschreiben', 'edit', () => go(d.doc ? (d.vid ? '/beleg/' + d.vid : `/beleg/neu/${d.type}/${d.cid}`) : d.vid ? '/besuch/' + d.vid : '/besuch/neu/' + d.cid)))),
     h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')),
-    S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, btn('Excel-Liste einlesen', 'file', () => go('/import')), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
+    S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, h('div.row', { style: { 'justify-content': 'center' } }, btn('Alte Aufträge einlesen', 'file', () => go('/altbelege'), 'primary'), btn('Excel-Liste einlesen', 'file', () => go('/import'))), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
     S.customers.size ? todayPanel(() => render(true)) : null, terrChips(draw), lists);
 }
 export function followRow(f, name) {
@@ -103,7 +104,7 @@ export async function customer(id) {
       c.notes && h('section.panel', {}, h('h2', {}, 'Notizen'), h('p.pre', {}, c.notes))),
     h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Verlauf'), h('div.row', {}, btn('Foto', 'camera', () => addFiles('image/*', 'foto')), btn('Datei', 'file', () => addFiles('', 'datei')))),
       choice('Verlauf filtern', [['', 'Alles'], ['besuch', 'Besuche und Berichte'], ['angebot', 'Angebote'], ['auftrag', 'Aufträge'], ['foto', 'Fotos'], ['datei', 'Dateien']], histFilter, v => { histFilter = v; drawH(); }, { cls: 'scroll' }), hist),
-    h('section.panel', {}, h('h2', {}, 'Datenschutz'), h('p.muted', { style: { 'margin-bottom': '10px' } }, 'Auf Anfrage alle Daten dieses Kunden herausgeben oder endgültig löschen.'), h('div.row', {}, btn('Daten exportieren', 'share', () => customerZip(c)), btn('Endgültig löschen', 'trash', () => delCustomer(c), 'quiet danger'))));
+    h('section.panel', {}, h('h2', {}, 'Verwalten und Datenschutz'), h('p.muted', { style: { 'margin-bottom': '10px' } }, 'Auf Anfrage alle Daten dieses Kunden herausgeben oder endgültig löschen.'), h('div.row', {}, btn('Daten exportieren', 'share', () => customerZip(c)), btn('Mit anderem Kunden zusammenlegen', 'people', () => mergeWith(c)), btn('Endgültig löschen', 'trash', () => delCustomer(c), 'quiet danger'))));
 }
 function visitEntry(v, redraw) {
   const fs = filesOfVisit(v).filter(f => !f.pending), x = [v.contactName, v.orderNo && 'Auftrag ' + v.orderNo, v.isNew && 'Neukunde', v.demo && 'Demo'].filter(Boolean).join(', ');
