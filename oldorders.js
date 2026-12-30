@@ -2,7 +2,7 @@
    Alles läuft auf dem Gerät. Dazu: doppelte Kunden finden und ohne Verlust zusammenlegen. */
 import { h, norm, uid, iso, fmt, today, plural, tick, safeName, cmp } from './util.js';
 import { S, put, putAll, purge, local, contactsOf, visitsOf, filesOf, nameKey, streetKey, phoneKey } from './db.js';
-import { btn, field, input, choice, toggle, dialog, confirm, toast, pick, progress, progressive, empty, customerPicker, pdfLib } from './ui.js';
+import { btn, field, input, choice, toggle, dialog, confirm, toast, pick, progress, progressive, empty, customerPicker, pdfLib, viewPdf } from './ui.js';
 import { go, render } from './main.js';
 import { top } from './views.js';
 import { dec, money, totals, nextNo, docsOf } from './orders.js';
@@ -121,7 +121,7 @@ export function bundle(entries) {
     e.dup = ''; if (have.has(e.hash)) e.dup = 'Diese Datei ist schon eingelesen.'; else if (seen.has(e.hash)) e.dup = 'Dieselbe Datei wurde zweimal ausgewählt.';
     else if (e.d.type === 'auftrag' && e.d.no && nos.has(String(+e.d.no))) { const x = nos.get(String(+e.d.no)), c = S.customers.get(x.customerId); if (c && nameKey(c.name) === nameKey(e.c.name) && x.date === e.d.date) e.dup = `Auftrag ${e.d.no} steht schon in der Kartei.`; }
     seen.add(e.hash); if (e.dup || e.skip || e.broken) continue;
-    const m = gs.filter(g => sameFirm(g.c, e.c)); let g = m.length === 1 || m[0]?.c.zip === e.c.zip ? m[0] : null; if (!g || !nameKey(e.c.name)) gs.push(g = { c: { ...e.c }, list: [], ks: [], act: '' });
+    const fix = e.force && S.customers.has(e.force) ? e.force : '', m = gs.filter(g => fix || g.fix ? g.fix === fix : sameFirm(g.c, e.c)); let g = m.length === 1 || m[0]?.c.zip === e.c.zip ? m[0] : null; if (!g || (!fix && !nameKey(e.c.name))) gs.push(g = { c: { ...e.c }, list: [], ks: [], act: '', fix });
     g.list.push(e); if (e.act) g.act = e.act;
   }
   const num = new Map(); for (const g of gs) for (const e of g.list) if (e.d.type === 'auftrag' && e.d.no) num.set(+e.d.no, [...(num.get(+e.d.no) || []), e]);
@@ -129,7 +129,7 @@ export function bundle(entries) {
     g.list.sort((a, b) => (b.d.date || '').localeCompare(a.d.date || '')); g.c = {};
     for (const e of g.list) { for (const [k, v] of Object.entries(e.c)) if (v && !g.c[k]) g.c[k] = v; if (e.c.contact && !g.ks.some(k => person(k.name) === person(e.c.contact))) g.ks.push({ name: e.c.contact, phone: e.c.phone || '', email: e.c.email || '' }); }
     for (const k of ['name', 'name2', 'street', 'zip', 'city', 'phone', 'email']) g.c[k] ||= '';
-    const m = cust.filter(c => sameFirm(c, g.c)), sure = m.find(c => c.zip === g.c.zip) || (m.length === 1 ? m[0] : null), maybe = sure ? null : cust.find(c => (g.c.street && g.c.zip && c.zip === g.c.zip && streetKey(c.street || '') === streetKey(g.c.street)) || (phoneKey(g.c.phone) && phoneKey(c.phone) === phoneKey(g.c.phone)));
+    const m = cust.filter(c => sameFirm(c, g.c)), sure = S.customers.get(g.fix) || m.find(c => c.zip === g.c.zip) || (m.length === 1 ? m[0] : null), maybe = sure ? null : cust.find(c => (g.c.street && g.c.zip && c.zip === g.c.zip && streetKey(c.street || '') === streetKey(g.c.street)) || (phoneKey(g.c.phone) && phoneKey(c.phone) === phoneKey(g.c.phone)));
     g.hit = sure || maybe || null; g.why = sure ? '' : maybe ? (streetKey(maybe.street || '') === streetKey(g.c.street) && g.c.street ? 'gleiche Anschrift' : 'gleiche Telefonnummer') : '';
     g.act = g.act === 'merge' && !g.hit ? '' : g.act; g.act ||= sure ? 'merge' : 'new';
     g.lack = [...new Set(g.list.flatMap(lack))]; g.warn = g.list.flatMap(e => [...e.warn, ...(num.get(+e.d.no)?.length > 1 && e.d.type === 'auftrag' ? [`Die Auftragsnummer ${e.d.no} kommt mehrfach vor.`] : [])].map(w => [e, w])); if (!g.c.zip) g.warn.unshift([null, 'Keine PLZ gefunden, der Kunde fehlt damit auf der Karte.']);
@@ -173,7 +173,7 @@ export async function oldOrders() {
     const ready = () => gs.filter(g => g.act !== 'skip' && !g.lack.length), draw = () => { const r = ready(), open = gs.filter(g => g.act !== 'skip' && g.lack.length).length; sum.textContent = `${plural(r.reduce((a, g) => a + g.list.length, 0), 'Beleg', 'Belege')}: ${plural(r.filter(g => g.act === 'new').length, 'Kunde', 'Kunden')} neu, ${r.filter(g => g.act === 'merge').length} schon vorhanden.${open ? ` Bei ${open} fehlt noch etwas, diese bleiben sonst weg.` : ''}`; };
     progressive(list, gs, g => card(g, draw), 25); draw();
     box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, 'Bitte prüfen'), sum, h('div', {}, btn('Weitere PDFs dazunehmen', 'plus', load))), list,
-      dup.length || off.length ? h('details.panel', {}, h('summary', {}, h('b', {}, `${dup.length + off.length} nicht übernommen`)), [...dup, ...off].map(e => h('div.item', {}, h('span', {}, h('b', {}, e.name), h('small.muted', {}, e.dup || (e.broken ? e.warn[0] : 'Von dir ausgelassen'))), !e.dup && !e.broken ? btn('Doch einlesen', '', () => { e.skip = false; review(true); }, 'quiet') : null))) : '',
+      dup.length || off.length ? h('details.panel', {}, h('summary', {}, h('b', {}, `${dup.length + off.length} nicht übernommen`)), [...dup, ...off].map(e => h('div.item', {}, h('span', {}, h('b', {}, e.name), h('small.muted', {}, e.dup || (e.broken ? e.warn[0] : 'Von dir ausgelassen'))), btn('PDF ansehen', 'eye', () => showPdf(e), 'quiet'), !e.dup && !e.broken ? btn('Doch einlesen', '', () => { e.skip = false; review(true); }, 'quiet') : null))) : '',
       h('div.savebar', {}, btn('Abbrechen', '', async () => { if (await confirm('Einlesen abbrechen?', 'Es wurde noch nichts gespeichert.', 'Abbrechen')) start(); }), btn('Jetzt übernehmen', 'check', async () => { const r = ready(); if (!r.length) return toast('Es gibt nichts zu übernehmen.'); const p = progress('Kunden und Belege werden angelegt'); let x; try { await tick(); x = await saveBundles(r, p.set); } finally { p.done(); } finish(x); }, 'primary big')));
     scrollTo(0, keepScroll ? y : 0);
   }
@@ -181,18 +181,32 @@ export async function oldOrders() {
     const c = g.c, w = [...new Set(g.warn.map(([e, t]) => g.list.length > 1 && e ? `${docName(e)}: ${t}` : t))];
     return h('section.panel.stack.altbeleg', {}, h('div.row.between', { style: { 'flex-wrap': 'nowrap', 'align-items': 'flex-start' } }, h('div', {}, h('h2', {}, c.name || 'Firma nicht erkannt'), c.name2 && h('p', {}, c.name2), h('p.muted', {}, [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || 'Keine Adresse erkannt')), btn('Ändern', 'edit', async () => { if (await edit(g)) review(true); }, 'quiet')),
       h('p', {}, [g.ks.map(k => k.name).join(', '), c.phone, c.email].filter(Boolean).join(', ') || h('span.muted', {}, 'Kein Ansprechpartner erkannt')), c.shipStreet ? h('p.muted', {}, `Lieferadresse: ${[c.shipName, c.shipStreet, c.shipZip, c.shipCity].filter(Boolean).join(' ')}`) : null,
-      h('div', {}, g.list.map(e => h('div.row.between', {}, h('span', {}, docName(e)), h('span.muted', {}, e.d.items.length ? `${plural(e.d.items.length, 'Artikel', 'Artikel')}, ${money(totals(e.d).net)} €` : 'keine Artikel')))),
-      g.lack.length ? h('p.hinweis', {}, `Bitte über "Ändern" nachtragen: ${g.lack.join(' und ')}.`) : null, w.length ? h('ul.muted.kleinliste', {}, w.map(x => h('li', {}, x))) : null,
+      h('div', {}, g.list.map(e => h('div.item', {}, h('span', {}, docName(e), h('small.muted', {}, e.name), h('small.muted', {}, e.d.items.length ? `${plural(e.d.items.length, 'Artikel', 'Artikel')}, ${money(totals(e.d).net)} €` : 'keine Artikel')), btn('PDF ansehen', 'eye', () => showPdf(e, g))))),
+      g.lack.length ? h('div.hinweis.row.between', {}, h('span', {}, `Es fehlt noch: ${g.lack.join(' und ')}.`), btn('Im PDF nachsehen und eintragen', 'edit', async () => { if (await edit(g)) review(true); }, 'primary')) : null, w.length ? h('ul.muted.kleinliste', {}, w.map(x => h('li', {}, x))) : null,
       g.hit ? h('p', {}, h('b', {}, g.why ? 'Vielleicht schon vorhanden: ' : 'Schon in der Kartei: '), `${g.hit.name}, ${[g.hit.zip, g.hit.city].filter(Boolean).join(' ')}${g.why ? ` (${g.why})` : ''}`) : null,
       choice('Was tun?', [...(g.hit ? [['merge', 'Zu diesem Kunden']] : []), ['new', 'Neu anlegen'], ['skip', 'Auslassen']], g.act, v => { g.act = v; g.list.forEach(e => { e.act = v; }); draw(); }));
   }
   function docName(e) { return [e.d.type === 'auftrag' ? ['Auftrag', e.d.no].filter(Boolean).join(' ') : 'Angebot', fmt(e.d.date) || 'ohne Datum'].join(', '); }
-  async function edit(g) {
+  function pdfBox(e) {
+    const box = h('div.viewer', {}, h('p.muted', {}, 'Wird geöffnet'));
+    setTimeout(async () => { try { const d = await e.file.arrayBuffer(); box.replaceChildren(); await viewPdf(d, box); } catch (x) { console.warn(x.message); box.replaceChildren(h('p', {}, 'Diese Datei lässt sich nicht anzeigen.')); } }, 60);
+    return box;
+  }
+  /** Original-PDF groß ansehen, ohne die Prüfung zu verlassen. */
+  async function showPdf(e, g) {
+    const box = pdfBox(e), z = btn('Vergrößern', 'search', () => { const on = box.classList.toggle('gross'); z.lastChild.textContent = on ? 'Verkleinern' : 'Vergrößern'; });
+    if (await dialog(e.name, h('div.stack', {}, h('div', {}, z), box), [['Schließen', false], ...(g ? [['Angaben ändern', true, 'primary']] : [])], 'large') && await edit(g, e)) review(true);
+  }
+  async function edit(g, first) {
     const o = { ...g.c, contact: g.ks[0]?.name || '' }, ds = g.list.map(e => ({ e, type: e.d.type, no: e.d.no, date: e.d.date, on: true }));
-    const ok = await dialog('Angaben ändern', h('div.stack', {}, h('div.grid2', {}, [['name', 'Firma'], ['name2', 'Zusatz'], ['street', 'Straße und Hausnummer'], ['zip', 'PLZ'], ['city', 'Ort'], ['contact', 'Ansprechpartner'], ['phone', 'Telefon'], ['email', 'E-Mail']].map(([k, l]) => field(l, input(o, k)))),
-      ds.map(x => h('div.panel.stack', {}, h('b', {}, x.e.name), choice('Art', [['auftrag', 'Auftrag'], ['angebot', 'Angebot']], x.type, v => { x.type = v; }), h('div.grid2', {}, field('Auftragsnummer', input(x, 'no', { inputmode: 'numeric' })), field('Datum', input(x, 'date', { type: 'date' }))), toggle('Diesen Beleg einlesen', true, v => { x.on = v; })))), [['Abbrechen', false], ['Übernehmen', true, 'primary']], 'large');
+    const felder = h('div.grid2'), wahl = h('div'), pdf = h('div.stack.pdfneben'); let fix = g.fix || '';
+    const drawP = e => pdf.replaceChildren(g.list.length > 1 ? choice('Beleg', g.list.map((x, i) => [String(i), docName(x)]), String(g.list.indexOf(e)), v => drawP(g.list[+v]), { cls: 'scroll' }) : '', pdfBox(e)); drawP(first || g.list.find(e => lack(e).length) || g.list[0]);
+    const drawW = () => { const c = S.customers.get(fix); wahl.replaceChildren(c ? h('div.item', {}, h('span', {}, h('small.muted', {}, 'Kommt in die Akte von'), h('b', {}, c.name), h('small.muted', {}, [c.zip, c.city].filter(Boolean).join(' '))), btn('Lösen', 'x', () => { fix = ''; drawW(); }, 'quiet')) : S.customers.size ? btn('Vorhandenen Kunden zuordnen', 'people', async () => { const c = await dialog('Welcher Kunde ist es?', close => customerPicker(close, { focus: true })); if (!c) return; fix = c.id; for (const k of ['name', 'name2', 'street', 'zip', 'city']) o[k] = c[k] || ''; drawF(); drawW(); }) : ''); };
+    const drawF = () => felder.replaceChildren(...[['name', 'Firma'], ['name2', 'Zusatz'], ['street', 'Straße und Hausnummer'], ['zip', 'PLZ'], ['city', 'Ort'], ['contact', 'Ansprechpartner'], ['phone', 'Telefon'], ['email', 'E-Mail']].map(([k, l]) => field(l, input(o, k)))); drawF(); drawW();
+    const ok = await dialog('Angaben ändern', h('div.cols', {}, h('div.stack', {}, wahl, felder,
+      ds.map(x => h('div.panel.stack', {}, h('b', {}, x.e.name), choice('Art', [['auftrag', 'Auftrag'], ['angebot', 'Angebot']], x.type, v => { x.type = v; }), h('div.grid2', {}, field('Auftragsnummer', input(x, 'no', { inputmode: 'numeric' })), field('Datum', input(x, 'date', { type: 'date' }))), toggle('Diesen Beleg einlesen', true, v => { x.on = v; })))), pdf), [['Abbrechen', false], ['Übernehmen', true, 'primary']], 'large');
     if (!ok) return false; const F = ['name', 'name2', 'street', 'zip', 'city', 'phone', 'email'];
-    for (const x of ds) { const c = { ...x.e.c }; for (const k of F) if (o[k] !== g.c[k] || !c[k]) c[k] = clean(o[k]); if (o.contact !== (g.ks[0]?.name || '') && (!c.contact || person(c.contact) === person(g.ks[0]?.name || ''))) c.contact = clean(o.contact); x.e.c = c; x.e.act = ''; x.e.skip = !x.on; Object.assign(x.e.d, { type: x.type, no: x.no.replace(/\D/g, ''), date: x.date, contact: c.contact }); }
+    for (const x of ds) { const c = { ...x.e.c }; for (const k of F) if (o[k] !== g.c[k] || !c[k]) c[k] = clean(o[k]); if (o.contact !== (g.ks[0]?.name || '') && (!c.contact || person(c.contact) === person(g.ks[0]?.name || ''))) c.contact = clean(o.contact); x.e.c = c; x.e.act = ''; x.e.force = fix; x.e.skip = !x.on; Object.assign(x.e.d, { type: x.type, no: x.no.replace(/\D/g, ''), date: x.date, contact: c.contact }); }
     return true;
   }
   function finish(r) {
