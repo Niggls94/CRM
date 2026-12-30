@@ -60,7 +60,9 @@ export function geocodeLater(id) { const c = S.customers.get(id); if (c && setti
 
 /* Startorte liegen einzeln in den Einstellungen, damit sie sich später zwischen Geräten zusammenführen lassen. */
 export const places = () => [...S.settings.values()].filter(s => s.id.startsWith('place:') && s.value).map(s => ({ ...s.value, id: s.id })).sort((a, b) => 'zuhause büro hotel'.indexOf(a.kind) - 'zuhause büro hotel'.indexOf(b.kind) || a.name.localeCompare(b.name));
-export const place = id => { const v = id && S.settings.get(id)?.value; return v ? { ...v, id } : null; };
+/** Ein Ort ohne feste Adresse, z. B. "Leipzig, Hotel noch offen". Steckt samt Lage in der Kennung und braucht deshalb keinen eigenen Eintrag. */
+export const ortId = (name, g) => `ort:${name}@${(+g.lat).toFixed(4)},${(+g.lon).toFixed(4)}`;
+export const place = id => { const m = /^ort:(.+)@(-?[\d.]+),(-?[\d.]+)$/.exec(id || ''); if (m) return { id, name: m[1], kind: 'hotel', street: '', zip: '', city: m[1], geo: { lat: +m[2], lon: +m[3], q: 'manuell', key: geoText({ city: m[1] }) } }; const v = id && S.settings.get(id)?.value; return v ? { ...v, id } : null; };
 export const savePlace = ({ id, ...v }) => put('settings', { id, value: v });
 
 const rad = Math.PI / 180;
