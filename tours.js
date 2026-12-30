@@ -8,14 +8,14 @@ import { createMap } from './map.js';
 import { geoOf, geoText, geoMissing, geoFailed, geocodeAll, lookup, lookupPlace, places, place, savePlace, km, minutes, QUALITY } from './geo.js';
 
 const min = t => { const [a, b] = String(t || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
-const hm = m => { m = Math.max(0, Math.round(m)); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+export const hm = m => { m = Math.max(0, Math.round(m)); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const five = m => Math.ceil(m / 5) * 5;
 const work = () => setting('work');
 const customersOf = () => [...S.customers.values()];
 export const apptsOn = d => [...S.appointments.values()].filter(a => a.date === d && (!a.customerId || S.customers.has(a.customerId))).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 export const apptsOf = cid => [...S.appointments.values()].filter(a => a.customerId === cid).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
 export const apptTitle = a => S.customers.get(a.customerId)?.name || a.title || 'Termin';
-const phoneOf = c => c.phone || contactsOf(c.id).map(k => k.phone || k.mobile).find(Boolean) || '';
+export const phoneOf = c => c.phone || contactsOf(c.id).map(k => k.phone || k.mobile).find(Boolean) || '';
 
 /* ---------- Rechnen ---------- */
 const tourId = d => 'tour-' + d;
@@ -29,7 +29,7 @@ export function stopsOf(t) {
   const out = [], used = new Set();
   for (const s of t.stops || []) {
     if (s.a) { const a = ap.find(x => x.id === s.a); if (a && !used.has(a.id)) { used.add(a.id); out.push(fixed(a)); } }
-    else { const c = S.customers.get(s.c); if (c && !ap.some(a => a.customerId === c.id)) out.push({ key: 'c' + c.id, c, geo: geoOf(c), dur: s.dur || work().dur, ownDur: s.dur }); }
+    else { const c = S.customers.get(s.c); if (c && !ap.some(a => a.customerId === c.id)) out.push({ key: 'c' + c.id, c, geo: geoOf(c), dur: s.dur || work().dur, ownDur: s.dur, n: s.n }); }
   }
   const neu = ap.filter(a => !used.has(a.id)).map(fixed);
   if (!neu.length && sorted(out)) return out;
@@ -57,7 +57,7 @@ export function schedule(stops, t) {
 }
 const cost = (st, t) => { if (!sorted(st)) return 1e9; const r = schedule(st, t); return r.late * 200 + r.over * 25 + r.drive + r.wait * .15; };
 const insert = (l, i, s) => [...l.slice(0, i), s, ...l.slice(i)];
-function best(l, s, t) { let b = null, bc = Infinity; for (let i = 0; i <= l.length; i++) { const x = insert(l, i, s), c = cost(x, t); if (c < bc) { bc = c; b = x; } } return { l: b || [...l, s], c: bc }; }
+export function best(l, s, t) { let b = null, bc = Infinity; for (let i = 0; i <= l.length; i++) { const x = insert(l, i, s), c = cost(x, t); if (c < bc) { bc = c; b = x; } } return { l: b || [...l, s], c: bc }; }
 /** Reihenfolge: feste Termine nach Uhrzeit, alles andere dort, wo es am wenigsten Weg kostet. */
 export function order(stops, t) {
   let l = stops.filter(s => s.time != null).sort((a, b) => a.time - b.time); const flex = stops.filter(s => s.time == null);
@@ -70,11 +70,11 @@ export function order(stops, t) {
   }
   return l;
 }
-const pack = l => l.map(s => s.a ? { a: s.a.id } : { c: s.c.id, ...(s.ownDur ? { dur: s.ownDur } : {}) });
+export const pack = l => l.map(s => s.a ? { a: s.a.id } : { c: s.c.id, ...(s.ownDur ? { dur: s.ownDur } : {}), ...(s.n ? { n: s.n } : {}) });
 const saveTour = (t, stops) => put('tours', { id: t.id, date: t.date, startId: t.startId, endId: t.endId, from: t.from, to: t.to, stops: stops ? pack(stops) : t.stops });
 
 /** Schon für heute oder später verplante Kunden. */
-function planned(except) {
+export function planned(except) {
   const u = new Set(), d0 = today(); for (const a of S.appointments.values()) if (a.date >= d0 && a.date !== except && a.customerId) u.add(a.customerId);
   for (const t of S.tours.values()) if (t.date >= d0 && t.date !== except) for (const s of t.stops || []) if (s.c) u.add(s.c); return u;
 }
@@ -99,7 +99,7 @@ function suggest(l, t, cand, n = 8) {
   for (const o of rough) { if (out.length >= n) break; const b = best(l, o.x, t), r = schedule(b.l, t); if (r.late > base.late + .5 || r.over > base.over + .5) continue; out.push({ ...o.x, l: b.l, extra: Math.max(0, r.drive - base.drive) }); }
   return out;
 }
-function fill(l, t, cand, target) {
+export function fill(l, t, cand, target) {
   const n = () => l.filter(s => s.c).length;
   while (n() < target) { const s = suggest(l, t, cand, 1)[0]; if (!s) break; l = s.l; }
   return order(l, t);
@@ -183,7 +183,7 @@ export async function geoSetup() {
     rough.length ? h('details.panel', {}, h('summary', {}, h('b', {}, `${rough.length} nur ungefähr gefunden (Ortsmitte)`)), rough.slice(0, 100).map(row)) : null,
     h('section.panel.stack', {}, h('h2', {}, 'Arbeitstag'), h('div.grid2', {}, field('Abfahrt frühestens', input(w, 'from', { type: 'time' })), field('Zurück bis', input(w, 'to', { type: 'time' })), field('Dauer je Besuch in Minuten', input(w, 'dur', { inputmode: 'numeric' }))), h('div', {}, btn('Arbeitstag speichern', 'check', async () => { if (!w.from || !w.to || min(w.to) <= min(w.from)) return toast('Bitte prüfe die Uhrzeiten.'); await setSetting('work', { from: w.from, to: w.to, dur: Math.max(5, parseInt(w.dur) || 30) }); toast('Gespeichert'); }))));
 }
-async function placeDialog(p, kind) {
+export async function placeDialog(p, kind) {
   const o = { name: '', kind: kind || (places().some(x => x.kind === 'zuhause') ? places().some(x => x.kind === 'büro') ? 'hotel' : 'büro' : 'zuhause'), street: '', zip: '', city: '', ...p }, NAMES = { zuhause: 'Zuhause', büro: 'Büro', hotel: 'Hotel' };
   const r = await dialog(p ? 'Startort bearbeiten' : 'Neuer Startort', h('div.stack', {}, choice('Art', Object.entries(NAMES), o.kind, v => { o.kind = v; }), field('Bezeichnung', input(o, 'name', { placeholder: 'z. B. Hotel Konstanz' }), 'Leer lassen für die Art als Namen.'), field('Straße und Hausnummer', input(o, 'street')), h('div.grid2', {}, field('PLZ', input(o, 'zip', { inputmode: 'numeric' })), field('Ort', input(o, 'city')))), [p ? ['Löschen', 'del', 'quiet danger'] : ['Abbrechen', false], ['Speichern', 'ok', 'primary']]);
   if (r === 'del') { if (await confirm('Startort löschen?', p.name, 'Löschen', true)) { await purge([['settings', p.id]]); return true; } return; }
@@ -249,7 +249,7 @@ export async function tourPage(d) {
   const move = (i, k) => { const x = [...l]; [x[i], x[i + k]] = [x[i + k], x[i]]; if (!sorted(x)) return toast('Feste Termine bleiben in ihrer Reihenfolge.'); return store(x); };
   async function stopDialog(s) {
     const i = l.indexOf(s), row = r.rows[i], ph = s.c && phoneOf(s.c), o = { dur: s.dur };
-    const a = await dialog(s.c?.name || apptTitle(s.a), close => h('div.stack', {}, s.c && h('p.muted', {}, [s.c.street, [s.c.zip, s.c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')), s.c?.visitHint && h('p.hinweis', { style: { margin: 0 } }, s.c.visitHint), s.a?.note && h('p.pre', {}, s.a.note),
+    const a = await dialog(s.c?.name || apptTitle(s.a), close => h('div.stack', {}, s.c && h('p.muted', {}, [s.c.street, [s.c.zip, s.c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')), s.n && h('p.pre', {}, s.n), s.c?.visitHint && h('p.hinweis', { style: { margin: 0 } }, s.c.visitHint), s.a?.note && h('p.pre', {}, s.a.note),
       s.c && h('div.row', {}, btn('Besuch erfassen', 'plus', () => { close(); go('/besuch/neu/' + s.c.id); }, 'primary'), btn('Akte', 'people', () => { close(); go('/kunde/' + s.c.id); }), ph && h('a.btn', { href: tel(ph) }, icon('phone'), 'Anrufen'), h('a.btn', { href: mapsLink(s.c), target: '_blank', rel: 'noopener' }, icon('nav'), 'Navigation')),
       s.a ? btn('Termin bearbeiten', 'cal', () => close('appt')) : [btn('Feste Uhrzeit vereinbart', 'cal', () => close('fix')), field('Besuchsdauer in Minuten', input(o, 'dur', { inputmode: 'numeric' }))]), s.a ? [] : [['Aus der Tour nehmen', 'out', 'quiet danger'], ['Speichern', 'ok', 'primary']]);
     if (a === 'appt') { if (await apptDialog(s.a)) redraw(); } if (a === 'fix') { if (await apptDialog({ customerId: s.c.id, date: d, time: hm(row.begin), dur: s.dur })) redraw(); }
@@ -258,7 +258,7 @@ export async function tourPage(d) {
   const add = async () => { const c = await dialog('Kunde hinzufügen', close => customerPicker(close, { focus: true })); if (!c) return; if (l.some(s => s.c?.id === c.id)) return toast('Dieser Kunde ist schon in der Tour.'); await store(best(l, { key: 'c' + c.id, c, geo: geoOf(c), dur: work().dur }, t).l); };
   const cand = () => pool(d, inTerr, planned(d));
   const auto = async () => { const x = fill(l, t, cand(), target), k = x.filter(s => s.c).length - n; if (!k) return toast(n >= target ? `Es sind schon ${n} Kunden eingeplant.` : 'Es passt kein weiterer Kunde in den Tag.'); await store(x); toast(plural(k, 'Kunde ergänzt', 'Kunden ergänzt'), 'Rückgängig', async () => { await saveTour(t, l); redraw(); }); };
-  const rows = r.rows.map((x, i) => { const s = x.s; return h('div.stopp', { class: s.time != null ? 'fest' : '' }, h('span.nr', {}, done(s.c) ? icon('check') : i + 1), h('button.stopptext', { type: 'button', onclick: act(() => stopDialog(s)) }, h('b', {}, s.c?.name || apptTitle(s.a)), h('small', {}, `${hm(x.begin)} bis ${hm(x.end)}`, s.time != null ? h('span.fix', {}, 'fester Termin') : '', s.c?.city ? ', ' + s.c.city : ''), h('small.muted', {}, x.unknown ? 'Fahrzeit unbekannt, Adresse fehlt auf der Karte' : s.geo ? `${Math.round(x.travel)} Min. Fahrt, ${Math.round(x.km)} km` : '', x.wait >= 15 ? `, ${Math.round(x.wait)} Min. Luft davor` : ''), x.late > 1 ? h('small.overdue', {}, `Kommt etwa ${Math.round(x.late)} Minuten zu spät`) : null, s.c?.visitMode === 'bevorzugt' && s.time == null ? h('small.soon', {}, 'Termin bevorzugt, vorher anrufen') : null),
+  const rows = r.rows.map((x, i) => { const s = x.s; return h('div.stopp', { class: s.time != null ? 'fest' : '' }, h('span.nr', {}, done(s.c) ? icon('check') : i + 1), h('button.stopptext', { type: 'button', onclick: act(() => stopDialog(s)) }, h('b', {}, s.c?.name || apptTitle(s.a)), h('small', {}, `${hm(x.begin)} bis ${hm(x.end)}`, s.time != null ? h('span.fix', {}, 'fester Termin') : '', s.c?.city ? ', ' + s.c.city : ''), h('small.muted', {}, x.unknown ? s.geo ? 'Fahrzeit unbekannt, Startort fehlt' : 'Fahrzeit unbekannt, Adresse fehlt auf der Karte' : s.geo ? `${Math.round(x.travel)} Min. Fahrt, ${Math.round(x.km)} km` : '', x.wait >= 15 ? `, ${Math.round(x.wait)} Min. Luft davor` : ''), s.n ? h('small.soon', {}, s.n) : null, x.late > 1 ? h('small.overdue', {}, `Kommt etwa ${Math.round(x.late)} Minuten zu spät`) : null, s.c?.visitMode === 'bevorzugt' && s.time == null ? h('small.soon', {}, 'Termin bevorzugt, vorher anrufen') : null),
     s.time == null ? h('span.auf', {}, i ? h('button.iconbtn', { type: 'button', 'aria-label': 'Nach oben', onclick: act(() => move(i, -1)) }, icon('up')) : null, i < l.length - 1 ? h('button.iconbtn', { type: 'button', 'aria-label': 'Nach unten', onclick: act(() => move(i, 1)) }, icon('down')) : null) : null); });
   const sg = h('div'), drawS = () => { const c = cand(), s = suggest(l, t, c, 8); sg.replaceChildren(s.length ? h('div.list', {}, s.map(x => { const [k, tx] = stateText(x.c); return h('div.line', { style: { '--c': S.territories.get(x.c.territoryId)?.color || 'transparent' } }, h('span', {}, h('a', { href: '#/kunde/' + x.c.id }, h('b', {}, x.c.name)), h('small.muted', {}, [x.c.city, `${Math.round(x.extra)} Min. mehr Fahrt`, VISIT_MODES[x.c.visitMode]].filter(Boolean).join(', ')), h('small', { class: k }, tx)), h('button.iconbtn', { type: 'button', 'aria-label': x.c.name + ' hinzufügen', onclick: act(() => store(x.l)) }, icon('plus'))); })) : h('p.muted', {}, customersOf().some(geoOf) ? 'Kein weiterer Kunde passt in diesen Tag.' : 'Sobald Kunden auf der Karte sind, stehen hier Vorschläge.')); }; drawS();
   const opts = [['', 'Kein Ort'], ...ps.map(p => [p.id, p.name])], links = h('div.stack'), drawL = () => links.replaceChildren(choice('Navigation beginnt', [['h', 'Ab meinem Standort'], ['s', 'Ab Startort']], fromHere ? 'h' : 's', v => { fromHere = v === 'h'; drawL(); }), h('div.row', {}, stages(l, t).map(x => h('a.btn', { href: x.url, target: '_blank', rel: 'noopener' }, icon('nav'), x.label)))); drawL();
@@ -299,7 +299,7 @@ export async function calendar(mode = 'woche', d = today()) {
     return h('div.stack', {}, bar, sw, nav, h('div.monat', {}, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => h('span.muted', {}, x)), Array.from({ length: weeks * 7 }, (_, i) => cell(addDays(a, i)))), h('small.muted', {}, 'Term. = feste Termine, Tour = Kunden in der Tour, WV = Wiedervorlagen'));
   }
   const day = x => { const ap = apptsOn(x), fu = follow(x), tl = tourLine(x), we = [0, 6].includes(toDate(x).getDay()); return h('section.panel.tagesblatt', { class: x === today() ? 'heute' : x < today() ? 'vorbei' : '' }, h('div.row.between', {}, h('h2', {}, weekday(x), h('span.muted', {}, ' ' + fmt(x).slice(0, 6))), h('div.row', { style: { gap: 0 } }, btn('Termin', 'plus', async () => { if (await apptDialog({ date: x })) redraw(); }, 'quiet'), x >= today() ? btn(tl ? 'Tour' : 'Tour planen', 'route', () => go('/tour/' + x), 'quiet') : null)), ap.map(a => apptRow(a, redraw)), tl, fu.length ? h('div', {}, fu.map(f => followRow(f, true))) : null, !ap.length && !fu.length && !tl && !we ? h('p.muted', {}, 'Nichts geplant') : null); };
-  return h('div.stack', {}, bar, sw, nav, h('div.row', {}, (await icsOpen()).length ? btn(`${plural((await icsOpen()).length, 'Termin', 'Termine')} in den Apple-Kalender`, 'share', () => icsAll(redraw)) : null, btn('Hotelwoche planen', 'route', () => go('/hotelwoche/' + (d > today() || mo !== now ? mo : addDays(now, 7))))), Array.from({ length: 7 }, (_, i) => day(addDays(mo, i))));
+  return h('div.stack', {}, bar, sw, nav, h('div.row', {}, (await icsOpen()).length ? btn(`${plural((await icsOpen()).length, 'Termin', 'Termine')} in den Apple-Kalender`, 'share', () => icsAll(redraw)) : null, btn('Gebiet planen', 'map', () => go('/planen')), btn('Hotelwoche planen', 'route', () => go('/hotelwoche/' + (d > today() || mo !== now ? mo : addDays(now, 7))))), Array.from({ length: 7 }, (_, i) => day(addDays(mo, i))));
 }
 
 /* ---------- Hotelwoche ---------- */
@@ -329,7 +329,7 @@ export async function hotelWeek(d) {
 export function todayPanel(redraw) {
   const d = today(), t = tourOf(d), l = stopsOf(t), whole = apptsOn(d).filter(a => !a.time), r = schedule(l, t), seen = new Set([...S.visits.values()].filter(v => v.date === d).map(v => v.customerId));
   return h('section.panel.stack', {}, h('div.row.between', {}, h('h2', {}, 'Termine und Tour heute'), btn(l.length ? 'Tour öffnen' : 'Tour planen', 'route', () => go('/tour/' + d), 'quiet')), whole.map(a => apptRow(a, redraw)),
-    l.length ? h('div', {}, r.rows.map((x, i) => h('a.stopp', { href: x.s.c ? '#/kunde/' + x.s.c.id : '#/tour/' + d, class: x.s.time != null ? 'fest' : '' }, h('span.nr', {}, seen.has(x.s.c?.id) ? icon('check') : i + 1), h('span.stopptext', {}, h('b', {}, x.s.c?.name || apptTitle(x.s.a)), h('small.muted', {}, [`${x.s.time != null ? '' : 'etwa '}${hm(x.begin)}`, x.s.c?.city].filter(Boolean).join(', ')))))) : whole.length ? null : h('p.muted', {}, 'Für heute ist nichts geplant.'));
+    l.length ? h('div', {}, r.rows.map((x, i) => h('a.stopp', { href: x.s.c ? '#/kunde/' + x.s.c.id : '#/tour/' + d, class: x.s.time != null ? 'fest' : '' }, h('span.nr', {}, seen.has(x.s.c?.id) ? icon('check') : i + 1), h('span.stopptext', {}, h('b', {}, x.s.c?.name || apptTitle(x.s.a)), h('small.muted', {}, [`${x.s.time != null ? '' : 'etwa '}${hm(x.begin)}`, x.s.c?.city, x.s.n].filter(Boolean).join(', ')))))) : whole.length ? null : h('p.muted', {}, 'Für heute ist nichts geplant.'));
 }
 export function customerDates(c, redraw) {
   const a = apptsOf(c.id).filter(x => x.date >= today()), ts = [...S.tours.values()].filter(t => t.date >= today() && t.stops?.some(s => s.c === c.id)).sort((x, y) => cmp(x.date, y.date));

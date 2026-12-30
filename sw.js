@@ -1,7 +1,7 @@
 /* Speichert das Programm auf dem Gerät, damit es ohne Internet startet. Bei jeder neuen Fassung die Version erhöhen. */
-const VERSION = '1.7.0', CACHE = 'mti-crm-' + VERSION;
+const VERSION = '1.8.0', CACHE = 'mti-crm-' + VERSION;
 const FILES = ['./', 'index.html', 'app.css', 'thema.js', 'manifest.webmanifest',
-  ...['main', 'util', 'db', 'ui', 'views', 'visit', 'admin', 'importer', 'reports', 'pdf', 'xlsx', 'zip', 'backup', 'demo', 'orders', 'geo', 'map', 'tours', 'oldorders', 'sync', 'mails'].map(f => `${f}.js`),
+  ...['main', 'util', 'db', 'ui', 'views', 'visit', 'admin', 'importer', 'reports', 'pdf', 'xlsx', 'zip', 'backup', 'demo', 'orders', 'geo', 'map', 'tours', 'planen', 'oldorders', 'sync', 'mails'].map(f => `${f}.js`),
   'jszip.min.js', 'pdf.min.js', 'pdf.worker.min.js', 'r.bin', 'b.bin', 'metrics.json',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));

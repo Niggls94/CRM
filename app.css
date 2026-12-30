@@ -139,3 +139,4 @@ dialog.xl{width:min(1700px,calc(100vw - 20px));height:calc(100dvh - 24px - var(-
 /* Suche auf der Karte */
 .kartensuche{position:relative;z-index:12}.kartensuche .treffer{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:min(430px,60vh);overflow:auto;background:var(--karte);border:1px solid var(--rand);border-radius:10px;box-shadow:0 10px 30px #0f1a3a50}.treffer:empty{display:none}.treffer .line{min-height:54px;padding-left:15px}.kartensuche .treffer .ic{position:static}.treffer .line>span{flex:1;min-width:0}
 [data-thema=dunkel] .choice .dot{box-shadow:0 0 0 1px #ffffff70}
+.vorschlag{border-left:7px solid var(--c)}
