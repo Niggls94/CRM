@@ -1,6 +1,6 @@
 import { h, icon, today, fmt, stamp, bytes, safeName, tick, plural, cmp } from './util.js';
 import { S, local, setting, setSetting, info, contactsOf, visitsOf, followupsOf, filesOf, blob, RESULTS, VISIT_MODES, KINDS, purgeCustomer, purge } from './db.js';
-import { btn, field, input, select, toggle, confirm, dialog, toast, progress, shareFile, territories, pick } from './ui.js';
+import { btn, choice, field, input, select, toggle, confirm, dialog, toast, progress, shareFile, territories, pick } from './ui.js';
 import { go, render, lock, newPin } from './main.js';
 import { top } from './views.js';
 import { createBackup, inspect, restore, setPassword, checkPassword } from './backup.js';
@@ -19,7 +19,7 @@ export async function more() {
     h('div.list', {}, l('/abgleich', 'Geräte abgleichen', 'iPad, iPhone und PC über iCloud auf denselben Stand bringen'), l('/sicherung', 'Sicherung', last ? 'Zuletzt am ' + new Date(last).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'Noch keine Sicherung erstellt'), l('/uebergabe', 'Übergabe an die Firma', 'Excel, PDF-Karteien, Fotos und Dateien als ZIP'), l('/einstellungen', 'Einstellungen', 'Verkäufer, Besuchsrhythmus, PIN')),
     h('section.panel.stack', {}, h('h2', {}, 'Zum Ausprobieren'), demo.length ? [h('p', {}, `${plural(demo.length, 'erfundener Testkunde', 'erfundene Testkunden')} geladen.`), h('div', {}, btn('Testkunden entfernen', 'trash', async () => { if (await confirm('Testkunden entfernen?', 'Alle erfundenen Kunden mit ihren Berichten werden gelöscht. Deine eigenen Kunden bleiben.', 'Entfernen', true)) { for (const c of demo) await purgeCustomer(c.id); await purge([...S.products.values()].filter(p => p.demo).map(p => ['products', p.id])); await purge(territories().filter(t => t.demo && ![...S.customers.values()].some(c => c.territoryId === t.id)).map(t => ['territories', t.id])); toast('Testkunden entfernt'); render(); } }))] :
       [h('p', {}, '40 erfundene Kunden mit Besuchen anlegen. Du kannst sie später mit einem Tipp wieder entfernen.'), h('div', {}, btn('Testkunden laden', 'people', async () => { await loadDemo(40); toast('Testkunden geladen'); go('/heute'); }))]),
-    h('div.row.between', {}, btn('App sperren', 'lock', lock), h('small.muted', {}, `${plural(S.customers.size, 'Kunde', 'Kunden')}${est?.usage ? ', belegt ' + bytes(est.usage) : ''}, Version 1.6.0`)));
+    h('div.row.between', {}, btn('App sperren', 'lock', lock), h('small.muted', {}, `${plural(S.customers.size, 'Kunde', 'Kunden')}${est?.usage ? ', belegt ' + bytes(est.usage) : ''}, Version 1.7.0`)));
 }
 
 /* ---------- Sicherung ---------- */
@@ -95,7 +95,7 @@ export async function handover() {
 export async function settings() {
   const r = { ...setting('rhythm') }, o = { n: setting('sellerName'), c: setting('sellerCode'), no: String(setting('nextOrderNo')) };
   const save = async () => { for (const k in r) r[k] = Math.min(520, Math.max(1, parseInt(r[k]) || 1)); await setSetting('rhythm', r); await setSetting('sellerName', o.n.trim()); await setSetting('sellerCode', o.c.trim()); await setSetting('nextOrderNo', Math.max(1, parseInt(o.no) || 350)); toast('Einstellungen gespeichert'); go('/mehr'); };
-  return h('div.stack', {}, top('Einstellungen', '/mehr'), h('section.panel.stack', {}, h('h2', {}, 'Verkäufer'), h('div.grid2', {}, field('Name', input(o, 'n')), field('Verkäufercode', input(o, 'c')), field('Nächste Auftragsnummer', input(o, 'no', { inputmode: 'numeric' }), 'Schon vergebene Nummern überspringt die App.'))),
+  return h('div.stack', {}, top('Einstellungen', '/mehr'), h('section.panel.stack', {}, h('h2', {}, 'Darstellung'), choice('Darstellung', [['hell', 'Hell'], ['dunkel', 'Dunkel'], ['auto', 'Wie das Gerät']], self.thema.get(), v => self.thema.set(v)), h('small.muted', {}, 'Gilt sofort und nur auf diesem Gerät.')), h('section.panel.stack', {}, h('h2', {}, 'Verkäufer'), h('div.grid2', {}, field('Name', input(o, 'n')), field('Verkäufercode', input(o, 'c')), field('Nächste Auftragsnummer', input(o, 'no', { inputmode: 'numeric' }), 'Schon vergebene Nummern überspringt die App.'))),
     h('section.panel.stack', {}, h('h2', {}, 'Besuchsrhythmus in Wochen'), h('div.grid2', {}, ['A', 'B', 'C'].map(k => field('Klasse ' + k, input(r, k, { inputmode: 'numeric' })))), toggle('Telefonkontakte zählen als Besuch', setting('phoneCounts'), v => setSetting('phoneCounts', v), 'Ein Eintrag mit "Nicht erreicht" zählt nie als Besuch.')),
     h('section.panel.stack', {}, h('h2', {}, 'Berichte'), toggle('Graue Zusatzzeile im PDF', setting('reportMeta'), v => setSetting('reportMeta', v), 'Zeigt Ansprechpartner, Kontaktart und Ergebnis klein unter Kunde und Notiz.')),
     h('section.panel.stack', {}, h('h2', {}, 'PIN'), field('Sperren, wenn die App im Hintergrund war', select([['0', 'sofort'], ['1', 'nach 1 Minute'], ['5', 'nach 5 Minuten'], ['15', 'nach 15 Minuten'], ['60', 'nach 1 Stunde']], String(setting('lockAfter')), v => setSetting('lockAfter', +v))), h('div', {}, btn('PIN ändern', 'lock', async () => { await newPin('Neue PIN'); toast('PIN geändert'); }))),

@@ -12,7 +12,7 @@ import { geoOf, geocodeLater } from './geo.js';
 
 export const back = (to, label = 'Zurück') => h('a.iconbtn', { href: '#' + to, 'aria-label': label }, icon('back'));
 export const top = (title, backTo, ...x) => h('div.top', {}, backTo && back(backTo), h('h1', {}, title), x);
-const F = { q: '', terr: '', klass: '', mode: '', status: '', sort: 'name' }; let loaded;
+export const F = { q: '', terr: '', klass: '', mode: '', status: '', sort: 'name' }; let loaded;
 export const loadF = async () => { if (!loaded) { loaded = 1; F.terr = await local.get('terr') || ''; } if (F.terr && F.terr !== 'none' && !S.territories.has(F.terr)) F.terr = ''; };
 export const inTerr = c => !F.terr || (F.terr === 'none' ? !c.territoryId : c.territoryId === F.terr);
 export const terrChips = redraw => { const t = territories(); return t.length ? choice('Gebiet', [['', 'Alle Gebiete'], ...t.map(x => [x.id, x.name, x.color]), ['none', 'Ohne Gebiet']], F.terr, v => { F.terr = v; local.set('terr', v); redraw(); }, { cls: 'scroll' }) : null; };

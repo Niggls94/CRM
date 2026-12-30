@@ -1,11 +1,11 @@
 /* Karte, Tourenplanung, Kalender. Feste Termine stehen in "appointments", eine Tour je Tag in "tours" (Kennung tour-JJJJ-MM-TT). */
-import { h, icon, today, fmt, fmtLong, kw, monday, addDays, addMonths, daysBetween, weekday, toDate, uid, plural, cmp, safeName } from './util.js';
-import { S, put, putAll, purge, local, info, contactsOf, setting, setSetting, VISIT_MODES } from './db.js';
+import { h, icon, norm, today, fmt, fmtLong, kw, monday, addDays, addMonths, daysBetween, weekday, toDate, uid, plural, cmp, safeName } from './util.js';
+import { S, put, putAll, purge, local, matches, info, contactsOf, setting, setSetting, VISIT_MODES } from './db.js';
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, dialog, confirm, toast, shareFile } from './ui.js';
 import { go, render } from './main.js';
-import { top, tel, mapsLink, loadF, inTerr, terrChips, stateText, followRow } from './views.js';
+import { top, tel, mapsLink, loadF, inTerr, terrChips, stateText, followRow, F } from './views.js';
 import { createMap } from './map.js';
-import { geoOf, geoText, geoMissing, geoFailed, geocodeAll, lookup, places, place, savePlace, km, minutes, QUALITY } from './geo.js';
+import { geoOf, geoText, geoMissing, geoFailed, geocodeAll, lookup, lookupPlace, places, place, savePlace, km, minutes, QUALITY } from './geo.js';
 
 const min = t => { const [a, b] = String(t || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
 const hm = m => { m = Math.max(0, Math.round(m)); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -106,7 +106,7 @@ function fill(l, t, cand, target) {
 }
 
 /* ---------- Karte ---------- */
-let mapView = null, mapF = '', selected = '';
+let mapView = null, mapF = '', selected = '', jump = null;
 const COLOR = { overdue: 'rot', soon: 'gelb', ok: 'gruen', never: 'blau', none: 'blau', inactive: 'grau' };
 const nearView = c => { const same = n => customersOf().find(x => geoOf(x) && x.zip && String(x.zip).slice(0, n) === String(c.zip || '-').slice(0, n)); const g = geoOf(c) || geoOf(same(5) || same(3) || same(2) || {}); return g ? { lat: g.lat, lon: g.lon, z: 14 } : null; };
 export async function mapPage(mode, id) {
@@ -134,11 +134,34 @@ export async function mapPage(mode, id) {
   draw(); if (selected && S.customers.has(selected) && !setC) sheet.append(card(S.customers.get(selected)));
   if (first) m.fit(shown().length ? shown().map(pt) : [{ lat: 47.4, lon: 6.2 }, { lat: 54.8, lon: 14.8 }], 12);
   const miss = customersOf().filter(c => !c.inactive && geoMissing(c)).length;
+  if (jump) { const j = jump; jump = null; m.fit(j, 14); }
+  /** Zeigt Kunden auf der Karte. Blenden Filter sie aus, werden die Filter gelöst. */
+  const aim = async (cs, sel) => {
+    const g = cs.filter(geoOf); if (sel) selected = sel.id; if (!g.length) return toast(sel ? 'Dieser Kunde hat noch keinen Punkt auf der Karte.' : 'Diese Kunden haben noch keinen Punkt auf der Karte. Hole sie über "Einrichten".');
+    const vis = new Set(shown()); if (g.some(c => !vis.has(c))) { mapF = ''; F.terr = ''; await local.set('terr', ''); jump = g.map(pt); return render(true); }
+    if (sel) show(sel); else show(null); m.fit(g.map(pt), 14);
+  };
+  function suche() {
+    const inp = h('input', { type: 'search', placeholder: 'Ort, PLZ oder Kunde suchen', 'aria-label': 'Auf der Karte suchen', autocomplete: 'off', enterkeyhint: 'search' }), box = h('div.treffer'), el = h('div.search.kartensuche', {}, icon('search'), inp, box);
+    const pickd = fn => act(async () => { box.replaceChildren(); inp.blur(); await fn(); }), line = (ic, t, sub, fn) => h('button.line', { type: 'button', class: ic === 'search' ? 'fern' : '', onclick: pickd(fn) }, icon(ic), h('span', {}, h('b', {}, t), sub && h('small.muted', {}, sub)));
+    const place = async q => { const p = await lookupPlace(q); if (!p) return toast(`"${q}" wurde nicht gefunden.`); show(null); m.center(p, 12); const n = customersOf().filter(c => !c.inactive && geoOf(c) && km(p, geoOf(c)) < 26).length; toast(n ? `${p.name}: ${plural(n, 'Kunde', 'Kunden')} im Umkreis von etwa 20 km` : `${p.name}: keine Kunden in der Nähe`); };
+    const drawT = () => {
+      const q = inp.value.trim(), n = norm(q); if (n.length < 2) return box.replaceChildren(); const act = customersOf().filter(c => !c.inactive), out = [];
+      if (/^\d+$/.test(q)) { const l = act.filter(c => String(c.zip || '').startsWith(q)); if (l.length) out.push(line('map', `PLZ ${q}${q.length < 5 ? '…' : ''}`, plural(l.length, 'Kunde', 'Kunden'), () => aim(l))); }
+      else { const by = new Map(); for (const c of act) { const k = norm(c.city); if (k && (k.startsWith(n) || k.includes(' ' + n))) by.set(k, [...(by.get(k) || []), c]); } for (const [, l] of [...by].sort((a, b) => b[1].length - a[1].length).slice(0, 5)) out.push(line('map', l[0].city, plural(l.length, 'Kunde', 'Kunden'), () => aim(l))); }
+      const cs = act.filter(c => matches(c, n.split(' '))), named = cs.filter(c => norm(c.name).includes(n)); for (const c of (named.length ? named : cs).slice(0, 7)) out.push(line('people', c.name, [c.zip, c.city].filter(Boolean).join(' ') + (geoOf(c) ? '' : ', noch nicht auf der Karte'), () => aim([c], c)));
+      // Kundennamen nie an den Kartendienst schicken
+      if (setting('geoKey') && !named.length && (/^\d{5}$/.test(q) || /^[\p{L}][\p{L}\s.\-()\/]*$/u.test(q)) && !act.some(c => norm(c.city) === n)) out.push(line('search', `Ort "${q}" auf der Karte zeigen`, 'Fragt den Kartendienst, gesendet wird nur dieser Ortsname', () => place(q)));
+      box.replaceChildren(...(out.length ? out : [h('p.empty', {}, 'Nichts gefunden.')]));
+    };
+    inp.addEventListener('input', drawT); inp.addEventListener('focus', drawT); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const b = box.querySelector('button'); b?.matches('.fern') ? b.focus() : b?.click(); } if (e.key === 'Escape') box.replaceChildren(); });
+    el.addEventListener('focusout', () => setTimeout(() => { if (!el.contains(document.activeElement)) box.replaceChildren(); }, 180)); return el;
+  }
   const locate = () => new Promise(res => { if (!navigator.geolocation) { toast('Dieses Gerät kennt seinen Standort nicht.'); return res(); } navigator.geolocation.getCurrentPosition(p => { const q = { lat: p.coords.latitude, lon: p.coords.longitude }; m.me(q); m.center(q, Math.max(12, Math.round(m.zoom))); res(); }, () => { toast('Der Standort ist nicht verfügbar. Bitte die Ortung für diese App erlauben.'); res(); }, { timeout: 12000, maximumAge: 60000, enableHighAccuracy: true }); });
   if (setC) return h('div.stack.kartenseite', {}, top('Pin setzen', '/kunde/' + id), h('p.hinweis', {}, `Verschiebe die Karte und tippe auf die richtige Stelle für ${setC.name} (${[setC.street, setC.zip, setC.city].filter(Boolean).join(' ')}).`), m.el);
   return h('div.stack.kartenseite', {}, top('Karte', showC ? '/kunde/' + id : null, btn('Mein Standort', 'nav', locate), btn('Einrichten', 'edit', () => go('/ortung'))),
     miss ? h('div.banner', { style: { margin: 0 } }, h('span', {}, h('b', {}, `${plural(miss, 'Adresse fehlt', 'Adressen fehlen')} noch auf der Karte`)), btn('Adressen suchen', 'search', () => go('/ortung'), 'primary')) : null,
-    terrChips(() => { show(null); draw(); }), choice('Auswahl', [['', 'Alle'], ['overdue', 'Überfällig', '#b3261e'], ['soon', 'Bald fällig', '#d99b20'], ['ok', 'Im Plan', '#2d7547'], ['never', 'Kein Besuch erfasst', '#36457c'], ['spontan', 'Spontan möglich']], mapF, v => { mapF = v; show(null); draw(); }, { cls: 'scroll' }), h('div.kartenrahmen', {}, m.el, sheet), count);
+    suche(), terrChips(() => { show(null); draw(); }), choice('Auswahl', [['', 'Alle'], ['overdue', 'Überfällig', '#b3261e'], ['soon', 'Bald fällig', '#d99b20'], ['ok', 'Im Plan', '#2d7547'], ['never', 'Kein Besuch erfasst', '#36457c'], ['spontan', 'Spontan möglich']], mapF, v => { mapF = v; show(null); draw(); }, { cls: 'scroll' }), h('div.kartenrahmen', {}, m.el, sheet), count);
 }
 
 /* ---------- Karte einrichten ---------- */
@@ -151,7 +174,7 @@ export async function geoSetup() {
   };
   const row = c => h('div.item', {}, h('span', {}, h('a', { href: '#/kunde/' + c.id }, h('b', {}, c.name)), h('small.muted', {}, [c.street, c.zip, c.city].filter(Boolean).join(' '))), btn('Pin setzen', 'nav', () => go('/karte/setzen/' + c.id)));
   return h('div.stack', {}, top('Karte einrichten', '/karte'),
-    h('section.panel.stack', {}, h('h2', {}, 'Was die App ins Internet sendet'), h('p', {}, 'Damit aus einer Adresse ein Punkt auf der Karte wird, fragt die App den Dienst Geoapify auf seinem EU-Server. Gesendet wird nur Straße, Hausnummer, PLZ und Ort. Firmenname, Ansprechpartner, Telefon und Notizen bleiben hier. Das Ergebnis speichert die App auf deinem Gerät, jede Adresse wird nur einmal gefragt.'), h('p', {}, 'Das Kartenbild kommt von OpenStreetMap. Dort ist nur sichtbar, welchen Ausschnitt du ansiehst.')),
+    h('section.panel.stack', {}, h('h2', {}, 'Was die App ins Internet sendet'), h('p', {}, 'Damit aus einer Adresse ein Punkt auf der Karte wird, fragt die App den Dienst Geoapify auf seinem EU-Server. Gesendet wird nur Straße, Hausnummer, PLZ und Ort. Firmenname, Ansprechpartner, Telefon und Notizen bleiben hier. Das Ergebnis speichert die App auf deinem Gerät, jede Adresse wird nur einmal gefragt. Suchst du auf der Karte einen Ort ohne Kunden, wird nur der Ortsname gesendet.'), h('p', {}, 'Das Kartenbild kommt von OpenStreetMap. Dort ist nur sichtbar, welchen Ausschnitt du ansiehst.')),
     h('section.panel.stack', {}, h('h2', {}, '1. Schlüssel für den Kartendienst'), setting('geoKey') ? h('p.ok', {}, 'Ein Schlüssel ist eingetragen.') : h('ol.schritte', {}, h('li', {}, 'Kostenloses Konto anlegen auf ', h('a', { href: 'https://myprojects.geoapify.com/', target: '_blank', rel: 'noopener' }, 'myprojects.geoapify.com')), h('li', {}, 'Dort ein Projekt anlegen, der Name ist egal'), h('li', {}, 'Den API-Schlüssel (API Key) kopieren und hier einfügen')),
       field('API-Schlüssel', input(o, 'key', { autocapitalize: 'off', spellcheck: 'false' })), h('div', {}, btn('Schlüssel prüfen und speichern', 'check', async () => { const k = o.key.trim(); if (!k) { await setSetting('geoKey', ''); return render(true); } const r = await lookup('Marktplatz, 76530 Baden-Baden', k); await setSetting('geoKey', k); toast(r.lat ? 'Der Schlüssel funktioniert' : 'Schlüssel gespeichert'); render(true); }, 'primary'))),
     h('section.panel.stack', {}, h('h2', {}, '2. Startorte'), h('p.muted', {}, 'Zuhause, Büro und Hotels. Der erste Ort ist als Start und Ziel voreingestellt.'), h('div.list', {}, places().map(p => h('button.line', { type: 'button', onclick: act(async () => { if (await placeDialog(p)) render(true); }) }, h('span', {}, h('b', {}, p.name), h('small.muted', {}, [p.street, p.zip, p.city].filter(Boolean).join(' '))), h('span.state', { class: geoOf(p) ? '' : 'overdue' }, geoOf(p) ? QUALITY[p.geo.q] : 'nicht auf der Karte')))), h('div', {}, btn('Startort hinzufügen', 'plus', async () => { if (await placeDialog()) render(true); }))),
@@ -186,16 +209,26 @@ export async function apptDialog(a = {}) {
   toast('Termin gespeichert', 'In den Kalender', () => shareIcs(s).catch(e => toast(e.message))); return true;
 }
 /** Kalenderdatei (iCalendar). Dieselbe Kennung sorgt dafür, dass ein geänderter Termin den alten ersetzt. */
-export function ics(a) {
+function vevent(a) {
   const c = S.customers.get(a.customerId), esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'), z = d => d.toISOString().replace(/[-:]|\.\d+/g, ''), day = d => d.replace(/-/g, '');
   const d0 = a.time && new Date(toDate(a.date).setHours(...a.time.split(':').map(Number), 0, 0)), desc = [a.note, c && contactsOf(c.id)[0]?.name, c && phoneOf(c)].filter(Boolean).join('\n');
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MTI//Kundenkartei//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${a.id}@mti-kundenkartei`, `DTSTAMP:${z(new Date())}`, `SEQUENCE:${Math.floor((a.updatedAt - a.createdAt) / 1000) || 0}`,
+  return ['BEGIN:VEVENT', `UID:${a.id}@mti-kundenkartei`, `DTSTAMP:${z(new Date())}`, `SEQUENCE:${Math.floor((a.updatedAt - a.createdAt) / 1000) || 0}`,
     ...(d0 ? [`DTSTART:${z(d0)}`, `DTEND:${z(new Date(+d0 + (a.dur || 30) * 6e4))}`] : [`DTSTART;VALUE=DATE:${day(a.date)}`, `DTEND;VALUE=DATE:${day(addDays(a.date, 1))}`]),
-    `SUMMARY:${esc(apptTitle(a))}`, c && `LOCATION:${esc([c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '))}`, desc && `DESCRIPTION:${esc(desc)}`, 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean);
+    `SUMMARY:${esc(apptTitle(a))}`, c && `LOCATION:${esc([c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '))}`, desc && `DESCRIPTION:${esc(desc)}`, 'END:VEVENT'].filter(Boolean);
+}
+export function ics(...list) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MTI//Kundenkartei//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...list.flatMap(vevent), 'END:VCALENDAR'];
   const enc = new TextEncoder(), foldL = l => { let out = '', n = 0; for (const ch of l) { const b = enc.encode(ch).length; if (n + b > 73) { out += '\r\n '; n = 1; } out += ch; n += b; } return out; };
   return L.map(foldL).join('\r\n') + '\r\n';
 }
-const shareIcs = a => shareFile(new TextEncoder().encode(ics(a)), `Termin ${a.date} ${safeName(apptTitle(a))}.ics`, 'text/calendar');
+const shareIcs = (...list) => sendIcs(list, list.length > 1 ? `Termine ab ${list[0].date}.ics` : `Termin ${list[0].date} ${safeName(apptTitle(list[0]))}.ics`);
+/** Merkt sich je Gerät, welche Termine in welcher Fassung schon übergeben wurden. */
+async function sendIcs(list, name) { if (await shareFile(new TextEncoder().encode(ics(...list)), name, 'text/calendar') === false) return false; const m = await local.get('icsSent') || {}; for (const a of list) m[a.id] = a.updatedAt; for (const id in m) if (!S.appointments.has(id)) delete m[id]; await local.set('icsSent', m); return true; }
+const icsOpen = async () => { const m = await local.get('icsSent') || {}; return [...S.appointments.values()].filter(a => a.time && a.date >= today() && m[a.id] !== a.updatedAt).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).map(a => ({ a, neu: !m[a.id] })); };
+async function icsAll(redraw) {
+  const l = await icsOpen(), on = new Set(l.map(x => x.a)); const ok = await dialog('In den Apple-Kalender', h('div.stack', {}, h('p', {}, 'Alle festen Termine, die noch nicht übergeben wurden, in einer Datei. Öffne sie auf dem iPad oder iPhone und tippe auf "Alle hinzufügen".'), h('div', {}, l.map(x => toggle(`${weekday(x.a.date)}, ${fmt(x.a.date)}, ${x.a.time}  ${apptTitle(x.a)}`, true, v => { v ? on.add(x.a) : on.delete(x.a); }, x.neu ? '' : 'Geändert, war schon übergeben. Prüfe, ob der alte Eintrag im Kalender noch steht.')))), [['Abbrechen', false], ['Übergeben', true, 'primary']]);
+  if (!ok || !on.size) return; if (await sendIcs([...on], `Termine ab ${[...on][0].date}.ics`)) { toast(`${plural(on.size, 'Termin', 'Termine')} übergeben`); redraw(); }
+}
 
 /* ---------- Tour ---------- */
 export async function addToTour(c) {
@@ -266,7 +299,7 @@ export async function calendar(mode = 'woche', d = today()) {
     return h('div.stack', {}, bar, sw, nav, h('div.monat', {}, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => h('span.muted', {}, x)), Array.from({ length: weeks * 7 }, (_, i) => cell(addDays(a, i)))), h('small.muted', {}, 'Term. = feste Termine, Tour = Kunden in der Tour, WV = Wiedervorlagen'));
   }
   const day = x => { const ap = apptsOn(x), fu = follow(x), tl = tourLine(x), we = [0, 6].includes(toDate(x).getDay()); return h('section.panel.tagesblatt', { class: x === today() ? 'heute' : x < today() ? 'vorbei' : '' }, h('div.row.between', {}, h('h2', {}, weekday(x), h('span.muted', {}, ' ' + fmt(x).slice(0, 6))), h('div.row', { style: { gap: 0 } }, btn('Termin', 'plus', async () => { if (await apptDialog({ date: x })) redraw(); }, 'quiet'), x >= today() ? btn(tl ? 'Tour' : 'Tour planen', 'route', () => go('/tour/' + x), 'quiet') : null)), ap.map(a => apptRow(a, redraw)), tl, fu.length ? h('div', {}, fu.map(f => followRow(f, true))) : null, !ap.length && !fu.length && !tl && !we ? h('p.muted', {}, 'Nichts geplant') : null); };
-  return h('div.stack', {}, bar, sw, nav, h('div', {}, btn('Hotelwoche planen', 'route', () => go('/hotelwoche/' + (d > today() || mo !== now ? mo : addDays(now, 7))))), Array.from({ length: 7 }, (_, i) => day(addDays(mo, i))));
+  return h('div.stack', {}, bar, sw, nav, h('div.row', {}, (await icsOpen()).length ? btn(`${plural((await icsOpen()).length, 'Termin', 'Termine')} in den Apple-Kalender`, 'share', () => icsAll(redraw)) : null, btn('Hotelwoche planen', 'route', () => go('/hotelwoche/' + (d > today() || mo !== now ? mo : addDays(now, 7))))), Array.from({ length: 7 }, (_, i) => day(addDays(mo, i))));
 }
 
 /* ---------- Hotelwoche ---------- */

@@ -35,6 +35,12 @@ export async function lookup(text, key) {
     return { lat: +(+f.lat).toFixed(6), lon: +(+f.lon).toFixed(6), q: ['building', 'amenity'].includes(f.result_type) ? 'genau' : f.result_type === 'street' ? 'strasse' : 'ort', key: text };
   }
 }
+/** Ort oder PLZ auf der Karte suchen. Gesendet wird nur der eingegebene Ortsname. */
+export async function lookupPlace(name) {
+  const q = new URLSearchParams({ text: name, type: /^\d{5}$/.test(name) ? 'postcode' : 'city', format: 'json', lang: 'de', limit: '1', filter: /^\d{5}$/.test(name) ? 'countrycode:de' : 'countrycode:de,at,ch,li,lu', apiKey: setting('geoKey') });
+  let r; try { r = await fetch(HOST + '?' + q, { credentials: 'omit', referrerPolicy: 'strict-origin-when-cross-origin' }); } catch { throw new Error('Keine Verbindung zum Kartendienst. Bitte Internet prüfen.'); }
+  if (!r.ok) throw new Error(`Der Kartendienst antwortet nicht (${r.status}).`); const f = (await r.json()).results?.[0]; return f && Number.isFinite(+f.lat) && Number.isFinite(+f.lon) ? { lat: +f.lat, lon: +f.lon, name: f.city || f.postcode || name } : null;
+}
 /** Sucht fehlende Koordinaten und speichert alle 20 Adressen, damit ein Abbruch nichts kostet. */
 export async function geocodeAll(list, step = () => { }, stopped = () => false) {
   const key = setting('geoKey'), known = new Map(); if (!key) throw new Error('Es fehlt noch der Schlüssel für den Kartendienst.');
