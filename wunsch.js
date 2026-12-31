@@ -88,13 +88,17 @@ export function understand(raw, ctx) {
   if (last < 0) { last = N ? Math.min(4, N - 1) : 3; note.push(`Kein Tag für die Heimfahrt genannt, ich nehme ${NAME[last]}.`); } if (last > 4) last = 4;
 
   /* Übernachtungen: night[k] ist die Nacht nach Tag k */
-  const night = {}, idOf = p => p.id?.startsWith('place:') ? p.id : ctx.ortId(p.name, p.geo); let cursor = first, lastPlace = null; const stays = C.filter(c => c.stay || (c.move && c.places.length && !c.visit)); let openEnd = null;
+  const goal = [], night = {}, idOf = p => p.id?.startsWith('place:') ? p.id : ctx.ortId(p.name, p.geo); let cursor = first, lastPlace = null; const stays = C.filter(c => c.stay || (c.move && c.places.length && !c.visit)); let openEnd = null;
   for (const c of C) {
     if (c.home && !c.stay && c.places.length && c.places[0].pre !== 'nach' && /\b(von|ab|aus)\b/.test(c.n) && ['von', 'ab', 'aus'].includes(c.places[0].pre) && !c.visit) { const d = c.days.find(x => x < 5) ?? last, p = c.places[0].p; if (!night[d - 1] || night[d - 1] !== idOf(p)) night[d - 1] = idOf(p); c.used = true; continue; }
+    if (c.places.length && !c.stay && !c.visit && !c.home && (/\b(ende|enden|endet|ankommen|ankomme|ziel|aufhoeren|schluss|letzt\w* tag|abschluss|landen|rauskommen)\b|\bbis (runter |rueber |hoch )?(nach|in)\b|\bsein\b/.test(c.n) || (c.move && !c.days.some(d => d < 5) && !C.slice(0, C.indexOf(c)).some(x => x.days.some(d => d < 5) && !x.start)) || (c.places.some(x => x.pre === 'nach') && c.places.some(x => ['von', 'ab', 'aus'].includes(x.pre))) || c.places.some(x => x.pre === 'bis') || (last > first && c.days.includes(last) && c.places.at(-1).pre === 'nach' && !c.start && !c.many))) {
+      const von = c.places.find(x => ['von', 'ab', 'aus'].includes(x.pre)) || (c.places.length > 1 && (c.start || c.places[1].pre === 'bis') ? c.places[0] : null); if (von) { night[Math.max(0, first) - 1] = idOf(von.p); lastPlace = von.p; }
+      const z = c.places.filter(x => x !== von); const d = c.days.filter(x => x < 5).at(-1); if (z.length) { if (d != null && d < last && !/\bende\b|ziel/.test(c.n)) night[d] = idOf(z[0].p); else goal.push(...z.map(x => idOf(x.p))); lastPlace = z[0].p; } c.used = true; continue;
+    }
     if (c.start && c.places.length && !c.stay) { const d = c.days.find(x => x < 5) ?? Math.max(0, first), p = c.places[0].p; night[d - 1] = idOf(p); lastPlace = p; cursor = Math.max(cursor, d); c.used = true; if (openEnd === null) openEnd = d; continue; }
     if (!stays.includes(c)) continue; const p = c.places.filter(x => x.pre !== 'von' || !c.home).at(-1)?.p || (c.unknown.length ? null : lastPlace); if (!p) { if (c.unknown.length) c.lost = true; continue; }
     let a, b; const ds = c.hin ? [] : c.days.map(d => idx(d, true)).filter(d => d < 5);
-    if (c.r) [a, b] = [c.r[0], c.r[1] - 1]; else if (c.last && ds.length) { a = ds.length > 1 ? ds[0] : cursor; b = ds.at(-1) - 1; } else if (ds.length && c.nights > 1) { a = ds[0]; b = a + c.nights - 1; } else if (ds.length && /\bab\b|\bseit\b|weiter/.test(c.n)) { a = ds[0]; b = last - 1; } else if (ds.length) { a = Math.min(...ds); b = c.move ? last - 1 : Math.max(...ds); } else if (c.hin) { a = -1; b = last - 1; c.open = true; } else if (c.move) { const v = C.slice(0, C.indexOf(c)).reverse().find(x => x.days.some(d => d < 5)); a = v ? Math.max(...v.days.filter(d => d < 5)) : cursor; b = last - 1; } else if (/letzte[nr]?\s+(nacht|naechte)/.test(c.n)) { a = b = last - 1; } else if (c.nights) { a = cursor; b = a + c.nights - 1; } else { a = cursor; b = last - 1; c.open = true; }
+    if (c.r) [a, b] = [c.r[0], c.r[1] - 1]; else if (c.last && ds.length) { a = ds.length > 1 ? ds[0] : cursor; b = ds.at(-1) - 1; } else if (ds.length && c.nights > 1) { a = ds[0]; b = a + c.nights - 1; } else if (ds.length && /\bab\b|\bseit\b|weiter/.test(c.n)) { a = ds[0]; b = last - 1; } else if (ds.length) { a = Math.min(...ds); b = Math.max(...ds); } else if (c.hin) { a = b = -1; } else if (c.move) { const v = C.slice(0, C.indexOf(c)).reverse().find(x => x.days.some(d => d < 5)); a = b = v ? Math.max(...v.days.filter(d => d < 5)) : cursor; } else if (/letzte[nr]?\s+(nacht|naechte)/.test(c.n)) { a = b = last - 1; } else if (c.nights) { a = cursor; b = a + c.nights - 1; } else { a = cursor; b = last - 1; c.open = true; }
     if (a === b + 1) b = a; for (let k = a; k <= b && k < 5; k++) night[k] = idOf(p); lastPlace = p; c.used = true; c.span = [a, b]; if (!c.open) cursor = Math.max(cursor, b + 1);
   }
   // Mehrere Orte ohne Zeitangabe gleichmäßig verteilen
@@ -102,9 +106,11 @@ export function understand(raw, ctx) {
   const lastNight = Math.max(-2, ...Object.keys(night).map(Number)); if (lastNight >= last && lastNight < 4 && !ret && !C.some(c => c.r && c.r[1] === last)) last = lastNight + 1;
   const d0 = Math.max(0, first), out = []; for (let k = d0; k <= last; k++) out.push(k);
   const cfg = {}, C_ = k => cfg[k] ??= {}; if (night[d0 - 1]) C_(d0).start = night[d0 - 1]; else if (/\b(morgens|frueh)\b.*\b(los|zuhause|ab)\b|\bvon (zuhause|zu hause|daheim)\b/.test(norm(text)) && ctx.homes[0]) C_(d0).start = ctx.homes[0].id;
-  let prev = night[d0 - 1] || ''; for (const k of out) { if (k === last) continue; const x = night[k] || prev; if (x) C_(k).end = x; prev = x; }
+  for (const k of out) if (k !== last && night[k]) C_(k).end = night[k];
+  const start = cfg[d0]?.start; if (cfg[d0]) delete cfg[d0].start;
 
-  if (daheim && ctx.homes[0]) for (const k of out) { C_(k).end = ctx.homes[0].id; if (k === d0) C_(k).start = ctx.homes[0].id; }
+  const rueck = C.find(c => c.home && c.days.some(d => d === last)); if (rueck && goal.length && ctx.homes[0] && last > d0) { C_(last - 1).end = goal[0]; goal.length = 0; }
+  const heim = daheim && ctx.homes[0]; if (!goal.length && ctx.homes[0] && (heim || C.some(c => c.home) || (last > d0 && night[last - 1]))) goal.push(ctx.homes[0].id);
 
   /* Besuche, Schwerpunkte, Zahlen, Zeiten */
   const must = [], appts = [], focusPlaces = [], areasHit = [...new Set(C.flatMap(c => c.areas))]; let way = /auf dem weg|unterwegs/.test(norm(text)) && /kunden/.test(norm(text)), nAll = 0;
@@ -126,10 +132,12 @@ export function understand(raw, ctx) {
   }
   for (const u of C.flatMap(c => c.unknown)) if (!ask.some(a => a.type === 'ort' && a.name === u.t)) ask.push({ type: 'ort', name: u.t });
 
+  if (!goal.length && !start && focusPlaces.length === 1 && !Object.values(cfg).some(c => c.focus) && !Object.keys(night).length) goal.push(ctx.ortId(focusPlaces[0].name, focusPlaces[0].geo));
+
   /* Gebiete */
   const regs = []; const addR = r => { if (r && !regs.includes(r)) regs.push(r); };
   for (const a of areasHit) { if (a.r) addR(a.r); else { const rs = ctx.regions.map(r => ({ r, n: r.list.filter(c => { const p = ctx.geoOf(c); return p && km(p, a.g.geo) < a.g.r; }).length })).filter(x => x.n > 2 || (x.n && x.n >= x.r.list.length / 2)).sort((x, y) => y.n - x.n).slice(0, 4); rs.forEach(x => addR(x.r)); if (!rs.length) note.push(`Im Gebiet ${a.g.name} habe ich keine Kunden mit Punkt auf der Karte gefunden.`); } }
   const spots = [...focusPlaces, ...C.filter(c => c.used).flatMap(c => c.places.map(x => x.p))]; for (const p of spots) if (p.geo) addR(regOf(p.geo));
   if (!regs.length && must.length) { const g = ctx.geoOf(ctx.customers.find(c => c.id === must[0].c)); if (g) addR(regOf(g)); }
-  const n0 = Object.keys(night).map(Number).sort((a, b) => a - b)[0]; return { base: n0 != null ? night[n0] : focusPlaces[0] ? ctx.ortId(focusPlaces[0].name, focusPlaces[0].geo) : '', mo, days: out, cfg, must, appts, ask: ask.filter(a => !a.done), note: [...new Set(note)], regions: regs.map(r => r.id), n: nAll, way, more: false };
+  const n0 = Object.keys(night).map(Number).sort((a, b) => a - b)[0]; return { base: n0 != null ? night[n0] : focusPlaces[0] ? ctx.ortId(focusPlaces[0].name, focusPlaces[0].geo) : '', mo, days: out, start: heim ? ctx.homes[0].id : start, goal: [...new Set(goal)], heim: heim ? true : undefined, cfg, must, appts, ask: ask.filter(a => !a.done), note: [...new Set(note)], regions: regs.map(r => r.id), n: nAll, way, more: false };
 }
