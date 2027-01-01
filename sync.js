@@ -90,7 +90,7 @@ export async function tidy() {
   const join = async (store, list, keyOf) => { const m = new Map(), del = []; for (const r of [...list].sort((a, b) => a.id < b.id ? -1 : 1)) { const k = keyOf(r); if (m.has(k)) del.push([store, r.id, m.get(k)]); else m.set(k, r.id); } if (del.length) await purge(del); };
   await join('territories', S.territories.values(), t => norm(t.name)); await join('settings', [...S.settings.values()].filter(s => s.id.startsWith('place:') && s.value), s => norm(s.value.name) + '|' + s.value.kind + '|' + norm(geoText(s.value)));
   const puts = new Map(), del = [], up = (s, r, x) => { const k = s + r.id; puts.set(k, [s, { ...(puts.get(k)?.[1] || r), ...x }]); };
-  for (const c of S.customers.values()) if (S.purged.has(c.territoryId)) { const t = into(c.territoryId); up('customers', c, { territoryId: S.territories.has(t) ? t : '' }); }
+  for (const c of S.customers.values()) if (S.purged.has(c.territoryId)) { const t = into(c.territoryId); up('customers', c, { territoryId: S.territories.has(t) ? t : '', ...(c.terrAuto && !S.territories.has(t) ? { terrAuto: false } : {}) }); }
   for (const s of ['contacts', 'visits', 'followups', 'files', 'documents', 'appointments']) for (const r of S[s].values()) {
     if (r.customerId && S.purged.has(r.customerId)) { const c = into(r.customerId); if (S.customers.has(c)) up(s, r, { customerId: c }); else { del.push([s, r.id]); continue; } } if (r.contactId && S.purged.has(r.contactId)) up(s, r, { contactId: into(r.contactId) });
   }

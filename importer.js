@@ -1,6 +1,6 @@
 /* Einlesen von Excel- und CSV-Listen in vier Schritten: Datei, Spalten, Abgleich mit der Kartei, Ergebnis */
 import { h, norm, uid, iso, fmt, plural, tick } from './util.js';
-import { S, putAll, purge, contactsOf, visitsOf, filesOf, documentsOf, nameKey, streetKey, phoneKey } from './db.js';
+import { S, putAll, purge, contactsOf, visitsOf, filesOf, documentsOf, nameKey, streetKey, phoneKey, presort } from './db.js';
 import { btn, field, select, choice, toast, pick, progress, territories, COLORS, progressive, confirm } from './ui.js';
 import { readTable } from './xlsx.js';
 import { go, render } from './main.js';
@@ -110,30 +110,31 @@ export function mergeInto(old, ks, e, territoryId = '') {
   const ph = [up.phone, ...listOf(up.phoneMore)].filter(Boolean), em = [up.email, ...listOf(up.emailMore)].filter(Boolean), np = ph.length, nm = em.length, kp = all.flatMap(k => [k.phone, k.mobile]).filter(Boolean).map(pKey), km = all.map(k => lower(k.email || '')).filter(Boolean);
   for (const p of [...e.phones, ...(e.xPhone || [])]) if (!kp.includes(pKey(p))) addTo(ph, p, pKey); for (const m of [...e.emails, ...(e.xMail || [])]) if (!km.includes(lower(m))) addTo(em, m, lower);
   if (ph.length > np) { up.phone = ph[0]; up.phoneMore = ph.slice(1).join(', '); A(plural(ph.length - np, 'Telefonnummer', 'Telefonnummern')); } if (em.length > nm) { up.email = em[0]; up.emailMore = em.slice(1).join(', '); A(plural(em.length - nm, 'E-Mail-Adresse', 'E-Mail-Adressen')); }
-  if (territoryId && !S.territories.has(old.territoryId)) up.territoryId = territoryId; if (e.terr && !S.territories.has(old.territoryId)) A('Gebiet'); if ((c.lastVisitImport || '') > (old.lastVisitImport || '')) { up.lastVisitImport = c.lastVisitImport; A('letzter Besuch'); } if ((c.lastAct || '') > (old.lastAct || '')) { up.lastAct = c.lastAct; A('letzter Vorgang ' + fmt(c.lastAct)); }
+  const noT = old.terrAuto || !S.territories.has(old.territoryId); if (territoryId && noT) { up.territoryId = territoryId; if (old.terrAuto) up.terrAuto = false; } if (e.terr && noT) A('Gebiet'); if ((c.lastVisitImport || '') > (old.lastVisitImport || '')) { up.lastVisitImport = c.lastVisitImport; A('letzter Besuch'); } if ((c.lastAct || '') > (old.lastAct || '')) { up.lastAct = c.lastAct; A('letzter Vorgang ' + fmt(c.lastAct)); }
   if (e.history.length) { const n = (old.history || []).filter(x => !x.loose).length; up.history = mergeHistory(old.history, e.history); const d = up.history.filter(x => !x.loose).length - n; if (d) A(plural(d, 'Auftrag', 'Aufträge')); else if (up.history.length > (old.history || []).length) A('Artikel'); }
   const have = new Set(String(old.notes || '').split('\n').map(norm)), add = [...String(c.notes || '').split('\n'), ...rest].filter(t => t.trim() && !have.has(norm(t))); if (add.length) { up.notes = [old.notes, ...add].filter(Boolean).join('\n'); A('Notizen'); }
   return { up, contacts, added, rest };
 }
 export async function runImport(list, set = () => { }) {
-  const importId = uid(), recs = [], tm = new Map(territories().map(t => [norm(t.name), t.id])), now = new Map(), cons = new Map(), before = new Map(), beforeK = new Map(), fresh = [], freshK = []; let nNew = 0, nUp = 0, nSkip = 0, nOrders = 0, ci = tm.size;
+  const importId = uid(), recs = [], tm = new Map(territories().map(t => [norm(t.name), t.id])), now = new Map(), cons = new Map(), before = new Map(), beforeK = new Map(), fresh = [], freshK = [], leer = new Set(); let nNew = 0, nUp = 0, nSkip = 0, nOrders = 0, ci = tm.size;
   for (const e of list) {
     if (e.act === 'skip') { nSkip++; continue; } nOrders += e.history.filter(x => !x.loose).length;
     let territoryId = ''; if (e.terr) { const k = norm(e.terr), k2 = k.replace(/^gebiet /, ''), hit = [k, k2, 'gebiet ' + k2].find(x => tm.has(x)); if (hit) territoryId = tm.get(hit); else { territoryId = uid(); tm.set(k, territoryId); recs.push(['territories', { id: territoryId, name: e.terr.replace(/^Gebiet\s+/i, ''), color: COLORS[ci++ % COLORS.length], zips: '', importId }]); } }
     if (e.act === 'merge') {
       const id = e.dup.c.id, old = now.get(id) || S.customers.get(id), ks = cons.get(id) || contactsOf(id); if (!before.has(id)) before.set(id, structuredClone(S.customers.get(id)));
       const m = mergeInto(old, ks, e, territoryId), kl = [...ks]; now.set(id, m.up);
-      for (const k of m.contacts) { if (k.id) { if (!beforeK.has(k.id) && S.contacts.has(k.id)) beforeK.set(k.id, structuredClone(S.contacts.get(k.id))); kl[kl.findIndex(x => x.id === k.id)] = k; } else { const n = { note: '', ...k, id: uid(), customerId: id, order: kl.length, importId }; freshK.push(n.id); kl.push(n); } } cons.set(id, kl); nUp++;
-    } else { const id = uid(); fresh.push(id); recs.push(['customers', { ...e.c, id, territoryId, inactive: false, importId }]); e.contacts.forEach((k, i) => recs.push(['contacts', { note: '', ...k, id: uid(), customerId: id, order: i, importId }])); nNew++; }
+      for (const k of m.contacts) { if (k.id) { if (!beforeK.has(k.id) && S.contacts.has(k.id)) beforeK.set(k.id, structuredClone(S.contacts.get(k.id))); kl[kl.findIndex(x => x.id === k.id)] = k; } else { const n = { note: '', ...k, id: uid(), customerId: id, order: kl.length, importId }; freshK.push(n.id); kl.push(n); } } cons.set(id, kl); nUp++; if (!e.terr) leer.add(id);
+    } else { const id = uid(); fresh.push(id); if (!e.terr) leer.add(id); recs.push(['customers', { ...e.c, id, territoryId, inactive: false, importId }]); e.contacts.forEach((k, i) => recs.push(['contacts', { note: '', ...k, id: uid(), customerId: id, order: i, importId }])); nNew++; }
   }
   for (const c of now.values()) recs.push(['customers', c]); for (const l of cons.values()) for (const k of l) recs.push(['contacts', k]);
-  await putAll(recs); set(1);
+  await putAll(recs); const sorted = await presort(leer); set(1);
   const undo = async () => {
     const back = (s, m) => [...m.values()].filter(r => S[s].has(r.id)).map(r => { const cur = S[s].get(r.id), x = { ...r }; for (const k in cur) if (!(k in r)) x[k] = Array.isArray(cur[k]) ? [] : ''; return [s, x]; });
+    await putAll(sorted.filter(id => S.customers.get(id)?.terrAuto).map(id => ['customers', { id, territoryId: '', terrAuto: false }]));
     await putAll([...back('customers', before), ...back('contacts', beforeK)]); await purge(freshK.filter(id => S.contacts.has(id)).map(id => ['contacts', id]));
     const l = fresh.filter(id => S.customers.has(id) && !visitsOf(id).length && !filesOf(id).length && !documentsOf(id).length); await purge(l.flatMap(id => [['customers', id], ...contactsOf(id).map(k => ['contacts', k.id])])); await purge(territories().filter(t => t.importId === importId && ![...S.customers.values()].some(c => c.territoryId === t.id)).map(t => ['territories', t.id]));
   };
-  return { importId, nNew, nUp, nSkip, nOrders, terr: recs.filter(r => r[0] === 'territories').length, undo };
+  return { importId, nNew, nUp, nSkip, nOrders, nSorted: sorted.length, terr: recs.filter(r => r[0] === 'territories').length, undo };
 }
 const STOP = new Set(['gmbh', 'ggmbh', 'haus', 'herr', 'frau', 'firma', 'gesellschaft', 'stiftung', 'verein', 'fuer', 'und', 'der', 'die', 'das', 'von', 'zentrum', 'betriebs', 'verwaltung', 'deutschland', 'deutsche', 'stadt']);
 const words = c => new Set(norm(`${c.name} ${c.name2 || ''}`).split(' ').filter(w => w.length > 3 && !STOP.has(w) && !norm(c.city).split(' ').includes(w)));
@@ -183,7 +184,7 @@ export async function importView() {
     const row = e => { const d = e.dup.c, neu = h('p.muted'), show = () => { const m = e.act === 'merge' && mergeInto(d, contactsOf(d.id), e); neu.textContent = m ? m.added.length ? 'Kommt dazu: ' + m.added.join(', ') : 'Es ist schon alles eingetragen.' : ''; }; show(); return h('div.eintrag', {}, h('p', {}, h('b', {}, e.c.name), ` (Zeile ${e.lines[0]})`, h('br'), where(e.c)), h('p', {}, h('span.muted', {}, e.dup.inFile ? 'In derselben Datei: ' : 'In der Kartei: '), d.name, h('br'), where(d)), h('p.muted', {}, e.dup.why + '.'), neu, choice('Was tun?', [...(e.dup.inFile ? [] : [['merge', 'Vorhandenen ergänzen']]), ['new', 'Neu anlegen'], ['skip', 'Überspringen']], e.act, v => { e.act = v; show(); draw(); })); };
     const drawD = () => { progressive(dl, chk, row, 30); progressive(sl, sicher, row, 30); };
     draw(); drawD(); const alle = (l, a) => () => { l.forEach(e => { if (a !== 'merge' || !e.dup.inFile) e.act = a; }); draw(); drawD(); };
-    box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, `${plural(list.length, 'Kunde', 'Kunden')} gefunden`), sum, h('p', {}, nt.length ? `Gebiete aus der Liste: ${nt.join(', ')}. ` : 'Die Liste enthält keine Gebiete. ', ohne && nt.length ? `${plural(ohne, 'Kunde hat', 'Kunden haben')} kein Gebiet. Dafür schlägt die App danach eines nach PLZ vor.` : ''), warn.length ? h('details', {}, h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, plural(warn.length, 'Hinweis', 'Hinweise')), h('ul', {}, warn.slice(0, 300).map(w => h('li', {}, w)))) : null),
+    box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, `${plural(list.length, 'Kunde', 'Kunden')} gefunden`), sum, h('p', {}, nt.length ? `Gebiete aus der Liste: ${nt.join(', ')}. ` : 'Die Liste enthält keine Gebiete. ', ohne && nt.length ? `${plural(ohne, 'Kunde hat', 'Kunden haben')} kein Gebiet. Die App sortiert sie danach nach PLZ ein und markiert sie mit "(prüfen)".` : ''), warn.length ? h('details', {}, h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, plural(warn.length, 'Hinweis', 'Hinweise')), h('ul', {}, warn.slice(0, 300).map(w => h('li', {}, w)))) : null),
       chk.length ? h('section.panel', {}, h('h2', {}, `Bitte kurz ansehen (${chk.length})`), h('p.muted', {}, 'Hier passt etwas nicht ganz zusammen, zum Beispiel gleiche Adresse, aber anderer Name. Die App hat schon etwas vorgeschlagen.'), h('div.row', { style: { margin: '10px 0' } }, btn('Alle ergänzen', '', alle(chk, 'merge')), btn('Alle neu anlegen', '', alle(chk, 'new')), btn('Alle überspringen', '', alle(chk, 'skip'))), dl) : null,
       sicher.length ? h('details.panel', {}, h('summary', {}, h('b', {}, `Sicher erkannt, wird ergänzt (${sicher.length})`)), h('p.muted', { style: { margin: '10px 0' } }, 'Vorhandenes bleibt stehen. Weicht etwas ab, steht es danach in den Notizen.'), sl) : null,
       h('div.savebar', {}, btn('Zurück', 'back', prev), btn('Jetzt einlesen', 'check', async () => { const p = progress('Kunden werden eingelesen'); let r; try { await tick(); r = await runImport(list, p.set); } finally { p.done(); } step4(r); }, 'primary big')));
@@ -191,7 +192,7 @@ export async function importView() {
   }
   function step4(r) {
     const none = [...S.customers.values()].filter(c => !c.territoryId).length;
-    box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, 'Fertig eingelesen'), h('p', {}, `${plural(r.nNew, 'Kunde', 'Kunden')} neu angelegt, ${r.nUp} ergänzt, ${r.nSkip} übersprungen.${r.nOrders ? ` ${plural(r.nOrders, 'Auftrag steht', 'Aufträge stehen')} jetzt in der Bestellhistorie.` : ''}${r.terr ? ` ${plural(r.terr, 'Gebiet', 'Gebiete')} neu angelegt.` : ''}`), h('div.row', {}, btn('Kunden ansehen', 'people', () => go('/kunden'), 'primary'), btn('Weitere Liste einlesen', 'file', step1), none && S.territories.size ? btn(`${plural(none, 'Kunde', 'Kunden')} ohne Gebiet zuordnen`, 'nav', () => go('/gebiete/vorschlaege')) : null),
+    box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, 'Fertig eingelesen'), h('p', {}, `${plural(r.nNew, 'Kunde', 'Kunden')} neu angelegt, ${r.nUp} ergänzt, ${r.nSkip} übersprungen.${r.nOrders ? ` ${plural(r.nOrders, 'Auftrag steht', 'Aufträge stehen')} jetzt in der Bestellhistorie.` : ''}${r.terr ? ` ${plural(r.terr, 'Gebiet', 'Gebiete')} neu angelegt.` : ''}`), r.nSorted ? h('p', {}, `${plural(r.nSorted, 'Kunde', 'Kunden')} ohne Gebiet nach PLZ einsortiert und mit "(prüfen)" markiert.`) : null, h('div.row', {}, btn('Kunden ansehen', 'people', () => go('/kunden'), 'primary'), btn('Weitere Liste einlesen', 'file', step1), r.nSorted ? btn('Gebiete prüfen', 'nav', () => go('/gebiete/pruefen')) : null, none && S.territories.size ? btn(`${plural(none, 'Kunde', 'Kunden')} ohne Gebiet zuordnen`, 'nav', () => go('/gebiete/vorschlaege')) : null),
       r.nNew || r.nUp ? h('div', {}, btn('Einlesen rückgängig machen', 'trash', async () => { if (!await confirm('Einlesen rückgängig machen?', `Neu angelegte Kunden werden entfernt, ergänzte Kunden bekommen ihren Stand von vorher zurück. Kunden, bei denen inzwischen ein Besuch oder Beleg steht, bleiben.`, 'Rückgängig machen', true)) return; await r.undo(); toast('Einlesen rückgängig gemacht'); render(); }, 'quiet danger')) : null)); scrollTo(0, 0);
   }
 }

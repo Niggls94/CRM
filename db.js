@@ -183,7 +183,7 @@ export function territorySuggester() {
   for (const t of S.territories.values()) for (const p of String(t.zips || '').match(/\d{1,5}/g) || []) rules.push([p, t.id]);
   rules.sort((a, b) => b[0].length - a[0].length);
   const near = {};
-  for (const c of S.customers.values()) if (c.territoryId && c.zip) for (const n of [3, 2]) { const m = near[c.zip.slice(0, n)] ??= {}; m[c.territoryId] = (m[c.territoryId] || 0) + 1; }
+  for (const c of S.customers.values()) if (c.territoryId && !c.terrAuto && c.zip) for (const n of [3, 2]) { const m = near[c.zip.slice(0, n)] ??= {}; m[c.territoryId] = (m[c.territoryId] || 0) + 1; }
   return zip => {
     if (!zip) return null;
     const r = rules.find(([p]) => zip.startsWith(p)); if (r) return { id: r[1], why: `PLZ ${r[0]} ist beim Gebiet eingetragen` };
@@ -194,6 +194,20 @@ export function territorySuggester() {
     }
     return null;
   };
+}
+/** Ordnet Kunden ohne Gebiet nach PLZ ein und markiert sie zum Prüfen. Mit only nur diese Kunden. Grundlage sind nur bestätigte Zuordnungen: PLZ beim Gebiet, sonst die nächstgelegenen Kunden. */
+export async function presort(only) {
+  const rules = [], near = {}, out = [];
+  for (const t of S.territories.values()) for (const p of String(t.zips || '').match(/\d{1,5}/g) || []) rules.push([p, t.id]); rules.sort((a, b) => b[0].length - a[0].length);
+  for (const c of S.customers.values()) if (!c.terrAuto && S.territories.has(c.territoryId) && /^\d{5}$/.test(c.zip)) for (const n of [2, 1]) (near[c.zip.slice(0, n)] ??= []).push([+c.zip, c.territoryId]);
+  const top = l => { const m = {}; for (const [, t] of l) m[t] = (m[t] || 0) + 1; const e = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return [e[0], e[1] / l.length]; };
+  for (const c of S.customers.values()) {
+    if ((only && !only.has(c.id)) || S.territories.has(c.territoryId) || !/^\d{5}$/.test(c.zip)) continue; let id = rules.find(([p]) => c.zip.startsWith(p))?.[1];
+    if (!id && near[c.zip.slice(0, 2)]) { const l = near[c.zip.slice(0, 2)].map(([z, t]) => [Math.abs(z - c.zip), t]).sort((a, b) => a[0] - b[0]); id = top(l.slice(0, 7))[0]; if (l[0][0] === 0) id = top(l.filter(x => !x[0]))[0]; }
+    if (!id && near[c.zip[0]]) { const [t, share] = top(near[c.zip[0]]); if (share >= .7) id = t; }
+    if (id) out.push(['customers', { id: c.id, territoryId: id, terrAuto: true }]);
+  }
+  await putAll(out); return out.map(x => x[1].id);
 }
 /** Dubletten: sicher (gleiche Nummer oder Name+PLZ) oder möglich (gleiche Anschrift oder Telefonnummer). */
 const FORM = /\b(gmbh|mbh|ag|kg|co|ev|e v|ggmbh|gug|ug|ohg|gbr|stiftung)\b/g;
