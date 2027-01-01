@@ -1,21 +1,23 @@
-import { h, icon, today, fmt, fmtLong, kw, norm, cmp, addDays, weekday, plural, debounce, uid } from './util.js';
+import { h, icon, today, fmt, fmtLong, kw, norm, cmp, addDays, addMonths, weekday, plural, debounce, uid } from './util.js';
 import { S, put, putAll, purge, purgeCustomer, local, info, matches, contactsOf, visitsOf, followupsOf, filesOf, filesOfVisit, sheetsOf, setting, VISIT_MODES, KINDS, territorySuggester, dupIndex, presort } from './db.js';
 import { btn, act, field, input, select, choice, toggle, empty, territories, COLORS, progressive, pick, storeFiles, fileTile, confirm, dialog, toast } from './ui.js';
 import { go, render, onLeave } from './main.js';
 import { metaLine, itemsText } from './reports.js';
 import { customerZip, backupBanner } from './admin.js';
-import { docsOf, docRow, importCatalog, dec, unit, TYPES } from './orders.js';
+import { docsOf, docRow, importCatalog, dec, unit, money, TYPES } from './orders.js';
 import { todayPanel, customerDates } from './tours.js';
 import { suggestPanel, wunschPanel } from './planen.js';
 import { mergeWith } from './oldorders.js';
 import { historyPanel } from './historie.js';
+import { softTag, softSeat, sumOf, countOf, yearChoice, yearText } from './umsatz.js';
 import { listOf } from './importer.js';
 import { syncBanner } from './sync.js';
 import { geoOf, geocodeLater } from './geo.js';
 
 export const back = (to, label = 'Zurück') => h('a.iconbtn', { href: '#' + to, 'aria-label': label }, icon('back'));
 export const top = (title, backTo, ...x) => h('div.top', {}, backTo && back(backTo), h('h1', {}, title), x);
-export const F = { q: '', terr: '', klass: '', mode: '', status: '', sort: 'name' }; let loaded;
+export const F = { q: '', terr: '', klass: '', mode: '', status: '', sort: 'name', years: [lastYear0()], min: '', art: '', visit: '', act: '', ad: '' }; let loaded;
+function lastYear0() { return String(new Date().getFullYear() - 1); }
 export const loadF = async () => { if (!loaded) { loaded = 1; F.terr = await local.get('terr') || ''; } if (F.terr && F.terr !== 'none' && !S.territories.has(F.terr)) F.terr = ''; };
 export const inTerr = c => !F.terr || (F.terr === 'none' ? !c.territoryId : c.territoryId === F.terr);
 export const terrChips = redraw => { const t = territories(); return t.length ? choice('Gebiet', [['', 'Alle Gebiete'], ...t.map(x => [x.id, x.name, x.color]), ['none', 'Ohne Gebiet']], F.terr, v => { F.terr = v; local.set('terr', v); redraw(); }, { cls: 'scroll' }) : null; };
@@ -35,7 +37,7 @@ export async function home() {
     lists.replaceChildren(
       h('section.panel', {}, h('h2', {}, 'Wiedervorlagen bis ' + fmt(end)), fu.length ? h('div', {}, fu.map(f => followRow(f, true))) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
       h('section.panel.stack', {}, h('h2', {}, 'Heute erledigt'), vs.length ? h('div.list', {}, vs.map(v => { const c = S.customers.get(v.customerId); return h('a.line', { href: '#/besuch/' + v.id, style: { '--c': S.territories.get(c?.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c?.name || ''), h('small.muted', {}, [v.time, c?.city].filter(Boolean).join(' '))), h('span.state', {}, metaLine(v).split(':')[0])); })) : h('p.muted', {}, 'Noch kein Besuch erfasst.'),
-        over ? btn(plural(over, 'Kunde ist überfällig', 'Kunden sind überfällig'), 'bell', () => { Object.assign(F, { status: 'overdue', q: '', klass: '', mode: '', sort: 'due' }); go('/kunden'); }, 'wide') : null));
+        over ? btn(plural(over, 'Kunde ist überfällig', 'Kunden sind überfällig'), 'bell', () => { Object.assign(F, LEER(), { terr: F.terr, status: 'overdue', sort: 'due' }); go('/kunden'); }, 'wide') : null));
   };
   draw();
   return h('div.stack', {}, h('div.top', {}, h('div', { style: { flex: 1 } }, h('h1', {}, fmtLong(t)), h('p.muted', {}, 'Kalenderwoche ' + kw(t)))), banner,
@@ -58,22 +60,44 @@ export async function followDialog(customerId, f) {
 }
 
 /* ---------- Kundenliste ---------- */
+const LEER = () => ({ q: '', terr: '', klass: '', mode: '', status: '', min: '', art: '', visit: '', act: '', ad: '', years: [lastYear0()] });
+/** "6", "12", "24": länger her als so viele Monate oder gar nicht; "nie": nichts eingetragen; "neu": in den letzten 3 Monaten. */
+const alter = (d, v) => !v || (v === 'nie' ? !d : v === 'neu' ? d >= addMonths(today(), -3) : d <= addMonths(today(), -v));
+const SORT = {
+  name: ['Name', (a, b) => cmp(a.name, b.name)], city: ['Ort', (a, b) => cmp(a.city || 'zz', b.city || 'zz')], zip: ['PLZ', (a, b) => cmp(a.zip || 'z', b.zip || 'z')],
+  rev: ['Umsatz, höchster zuerst', (a, b) => sumOf(b, F.years) - sumOf(a, F.years)], revlow: ['Umsatz, niedrigster zuerst', (a, b) => sumOf(a, F.years) - sumOf(b, F.years)], count: ['Meiste Aufträge', (a, b) => countOf(b, F.years) - countOf(a, F.years)],
+  due: ['Fälligkeit', (a, b) => (info(a).due || '9').localeCompare(info(b).due || '9')], last: ['Zuletzt besucht', (a, b) => info(b).visit.localeCompare(info(a).visit)], lange: ['Am längsten nicht besucht', (a, b) => (info(a).visit || '9').localeCompare(info(b).visit || '9')],
+  act: ['Letzter Vorgang, neuester zuerst', (a, b) => info(b).act.localeCompare(info(a).act)], actold: ['Letzter Vorgang, ältester zuerst', (a, b) => (info(a).act || '9').localeCompare(info(b).act || '9')]
+};
+let filterAuf = false;
 export async function customers() {
-  await loadF(); const list = h('div.list'), count = h('p.muted', { role: 'status' });
+  await loadF(); const list = h('div.list'), count = h('p.muted', { role: 'status' }), nF = h('b'), jahre = h('div.field');
+  const usesRev = () => ['rev', 'revlow', 'count'].includes(F.sort) || F.min;
   const draw = () => {
-    const w = norm(F.q).split(' ').filter(Boolean);
-    let r = [...S.customers.values()].filter(c => inTerr(c) && (!F.klass || (F.klass === '-' ? !c.klass : c.klass === F.klass)) && (!F.mode || c.visitMode === F.mode) && (F.status === 'terr' ? c.terrAuto : F.status ? info(c).status === F.status : !c.inactive || w.length) && matches(c, w));
-    const by = { name: (a, b) => cmp(a.name, b.name), city: (a, b) => cmp(a.city || 'zz', b.city || 'zz') || cmp(a.name, b.name), zip: (a, b) => cmp(a.zip || 'z', b.zip || 'z'), due: (a, b) => (info(a).due || '9').localeCompare(info(b).due || '9'), last: (a, b) => (info(b).last || '').localeCompare(info(a).last || '') };
-    r.sort(by[F.sort]); count.textContent = plural(r.length, 'Kunde', 'Kunden');
-    if (!r.length) list.replaceChildren(empty(S.customers.size ? 'Kein Kunde passt zu dieser Auswahl.' : 'Noch keine Kunden angelegt.', S.customers.size ? btn('Auswahl zurücksetzen', 'x', () => { Object.assign(F, { q: '', terr: '', klass: '', mode: '', status: '' }); local.set('terr', ''); render(); }) : btn('Excel-Liste einlesen', 'file', () => go('/import'))));
-    else progressive(list, r, c => { const [k, t] = stateText(c); return h('a.line', { href: '#/kunde/' + c.id, style: { '--c': S.territories.get(c.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c.name), h('small.muted', {}, [[c.zip, c.city].filter(Boolean).join(' '), contactsOf(c.id)[0]?.name].filter(Boolean).join(', '), c.terrAuto && S.territories.has(c.territoryId) ? ` ${S.territories.get(c.territoryId).name} (prüfen)` : '')), h('span.state', { class: k }, t), c.klass ? h('span.klass', { title: 'Kundenklasse' }, c.klass) : null); });
+    const w = norm(F.q).split(' ').filter(Boolean), U = usesRev(), min = F.min === '0' ? 0 : +F.min;
+    let r = [...S.customers.values()].filter(c => inTerr(c) && (!F.klass || (F.klass === '-' ? !c.klass : c.klass === F.klass)) && (!F.mode || c.visitMode === F.mode) && (F.status === 'terr' ? c.terrAuto : F.status ? info(c).status === F.status : !c.inactive || w.length) && matches(c, w)
+      && (!F.ad || norm(c.formerAD) === F.ad) && (!F.art || (F.art === 'soft') === softSeat(c)) && alter(info(c).visit, F.visit) && alter(info(c).act, F.act) && (!F.min || (F.min === '0' ? sumOf(c, F.years) <= 0 : sumOf(c, F.years) > min)));
+    r.sort((a, b) => SORT[F.sort][1](a, b) || cmp(a.name, b.name)); jahre.hidden = !U;
+    count.textContent = plural(r.length, 'Kunde', 'Kunden') + (U && r.length ? `, zusammen ${money(r.reduce((a, c) => a + sumOf(c, F.years), 0))} € Umsatz (${yearText(F.years)})` : '');
+    const n = ['klass', 'mode', 'status', 'min', 'art', 'visit', 'act', 'ad'].filter(k => F[k]).length; nF.textContent = n ? `Filter (${n} aktiv)` : 'Filter'; weg.hidden = !n;
+    if (!r.length) list.replaceChildren(empty(S.customers.size ? 'Kein Kunde passt zu dieser Auswahl.' : 'Noch keine Kunden angelegt.', S.customers.size ? btn('Auswahl zurücksetzen', 'x', () => { Object.assign(F, LEER()); local.set('terr', ''); render(); }) : btn('Excel-Liste einlesen', 'file', () => go('/import'))));
+    else progressive(list, r, c => {
+      const i = info(c), [k, t] = ['last', 'lange'].includes(F.sort) || F.visit ? ['', i.visit ? 'Besuch ' + fmt(i.visit) : 'kein Besuch erfasst'] : ['act', 'actold'].includes(F.sort) || F.act ? ['', i.act ? 'Vorgang ' + fmt(i.act) : 'kein Vorgang'] : stateText(c);
+      return h('a.line', { href: '#/kunde/' + c.id, style: { '--c': S.territories.get(c.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c.name), h('small.muted', {}, [[c.zip, c.city].filter(Boolean).join(' '), contactsOf(c.id)[0]?.name].filter(Boolean).join(', '), c.terrAuto && S.territories.has(c.territoryId) ? ` ${S.territories.get(c.territoryId).name} (prüfen)` : ''), softTag(c)), h('span.state', { class: U ? '' : k }, U ? [h('b', {}, money(sumOf(c, F.years)) + ' €'), h('small', {}, plural(countOf(c, F.years), 'Auftrag', 'Aufträge'))] : t), c.klass ? h('span.klass', { title: 'Kundenklasse' }, c.klass) : null);
+    });
   };
-  const set = k => v => { F[k] = v; draw(); }, noT = [...S.customers.values()].filter(c => !c.territoryId).length;
-  draw();
-  return h('div.stack', {}, top('Kunden', null, btn('Neuer Kunde', 'plus', () => go('/kunde/neu'), 'primary')),
+  const set = k => v => { F[k] = v; draw(); }, noT = [...S.customers.values()].filter(c => !c.territoryId).length, ads = new Map(); for (const c of S.customers.values()) if (c.formerAD) ads.set(norm(c.formerAD), c.formerAD);
+  if (F.ad && !ads.has(F.ad)) F.ad = ''; const weg = h('div', {}, btn('Alle Filter zurücksetzen', 'x', () => { Object.assign(F, LEER(), { q: F.q, terr: F.terr, years: F.years }); render(true); }, 'quiet'));
+  jahre.append(h('span.lab', {}, 'Umsatz aus welchen Jahren? Auch mehrere'), yearChoice(() => F.years, set('years'))); draw();
+  const Z = [['', 'Egal'], ['neu', 'In den letzten 3 Monaten'], ['6', 'Länger als 6 Monate her'], ['12', 'Länger als 12 Monate her'], ['24', 'Länger als 2 Jahre her'], ['nie', 'Nichts eingetragen']];
+  return h('div.stack', {}, top('Kunden', null, btn('Top-Kunden', 'report', () => go('/top')), btn('Neuer Kunde', 'plus', () => go('/kunde/neu'), 'primary')),
     h('div.search', {}, icon('search'), h('input', { type: 'search', value: F.q, placeholder: 'Firma, Ort, PLZ, Ansprechpartner', 'aria-label': 'Kunden suchen', autocomplete: 'off', oninput: debounce(e => { F.q = e.target.value; draw(); }, 130) })), terrChips(draw),
-    h('div.grid2', { style: { 'grid-template-columns': 'repeat(auto-fit,minmax(150px,1fr))' } }, select([['', 'Alle Klassen'], ['A', 'Klasse A'], ['B', 'Klasse B'], ['C', 'Klasse C'], ['-', 'Ohne Klasse']], F.klass, set('klass'), 'Kundenklasse'), select([['', 'Alle Besuchsarten'], ...Object.entries(VISIT_MODES)], F.mode, set('mode'), 'Besuchsart'),
-      select([['', 'Jeder Status'], ['overdue', 'Überfällig'], ['soon', 'Bald fällig'], ['ok', 'Im Plan'], ['never', 'Kein Besuch erfasst'], ['inactive', 'Inaktiv'], ['terr', 'Gebiet prüfen']], F.status, set('status'), 'Status'), select([['name', 'Nach Name'], ['city', 'Nach Ort'], ['zip', 'Nach PLZ'], ['due', 'Nach Fälligkeit'], ['last', 'Zuletzt besucht']], F.sort, set('sort'), 'Sortierung')),
+    field('Sortieren nach', select(Object.entries(SORT).map(([k, v]) => [k, v[0]]), F.sort, set('sort'), 'Sortierung')), jahre,
+    h('details.panel', { open: filterAuf, ontoggle: e => { filterAuf = e.target.open; } }, h('summary', {}, nF), h('div.stack', { style: { 'margin-top': '12px' } }, h('div.grid2', {},
+      field('Umsatz', select([['', 'Egal'], ['100', 'Über 100 €'], ['500', 'Über 500 €'], ['1000', 'Über 1.000 €'], ['2500', 'Über 2.500 €'], ['5000', 'Über 5.000 €'], ['10000', 'Über 10.000 €'], ['0', 'Kein Umsatz']], F.min, set('min'), 'Umsatz')),
+      field('Produkte', select([['', 'Egal'], ['soft', 'Überwiegend Soft-Seat'], ['andere', 'Nicht überwiegend Soft-Seat']], F.art, set('art'), 'Produkte')), field('Letzter Besuch', select(Z, F.visit, set('visit'), 'Letzter Besuch')), field('Letzter Vorgang', select(Z, F.act, set('act'), 'Letzter Vorgang')),
+      field('Status', select([['', 'Jeder Status'], ['overdue', 'Überfällig'], ['soon', 'Bald fällig'], ['ok', 'Im Plan'], ['never', 'Kein Besuch erfasst'], ['inactive', 'Inaktiv'], ['terr', 'Gebiet prüfen']], F.status, set('status'), 'Status')), field('Kundenklasse', select([['', 'Alle Klassen'], ['A', 'Klasse A'], ['B', 'Klasse B'], ['C', 'Klasse C'], ['-', 'Ohne Klasse']], F.klass, set('klass'), 'Kundenklasse')),
+      field('Besuchsart', select([['', 'Alle Besuchsarten'], ...Object.entries(VISIT_MODES)], F.mode, set('mode'), 'Besuchsart')), ads.size ? field('Ehemaliger AD', select([['', 'Alle'], ...[...ads].sort((a, b) => cmp(a[1], b[1]))], F.ad, set('ad'), 'Ehemaliger AD')) : null), weg)),
     noT && S.territories.size && F.terr === 'none' ? btn(`${plural(noT, 'Kunde', 'Kunden')} nach PLZ vorsortieren`, 'nav', sortNow, 'primary') : null, count, list);
 }
 
@@ -97,7 +121,7 @@ export async function customer(id) {
   }; drawH();
   return h('div.stack', {}, h('div.top', { style: { 'margin-bottom': 0 } }, back('/kunden', 'Zu den Kunden'), h('span', { style: { flex: 1 } }), btn('Bearbeiten', 'edit', () => go(`/kunde/${id}/bearbeiten`))),
     h('article.kartei', { style: { '--c': t?.color || '#6b7488' } }, h('div.reiter', {}, t ? t.name + (c.terrAuto ? ' (prüfen)' : '') : 'Ohne Gebiet'),
-      h('div.kopf', {}, h('div', {}, h('h1', {}, c.name), c.name2 && h('p', {}, c.name2), adr.map(a => h('p', {}, a))), c.klass && h('span.klass', { title: 'Kundenklasse ' + c.klass }, c.klass)),
+      h('div.kopf', {}, h('div', {}, h('h1', {}, c.name), softTag(c), c.name2 && h('p', {}, c.name2), adr.map(a => h('p', {}, a))), c.klass && h('span.klass', { title: 'Kundenklasse ' + c.klass }, c.klass)),
       h('dl.facts', {}, fact('Status', i.status === 'none' ? '' : h('span', { class: sk }, i.status === 'ok' ? 'im Plan, nächster Besuch bis ' + fmt(i.due) : st)), fact('Letzter Besuch', fmt(i.visit)), fact('Letzter Vorgang', fmt(i.act)), fact('Besuchsrhythmus', i.weeks ? `alle ${i.weeks} Wochen` : ''), fact('Nächste Wiedervorlage', fmt(i.next)), fact('Kundennummer', c.number), fact('Telefon', c.phone), fact('Weitere Telefonnummern', c.phoneMore && listOf(c.phoneMore).map((n, k) => [k ? h('br') : '', h('a', { href: tel(n) }, n)])), fact('E-Mail', c.email), fact('Weitere E-Mail-Adressen', c.emailMore && listOf(c.emailMore).map((n, k) => [k ? h('br') : '', h('a', { href: 'mailto:' + encodeURIComponent(n).replace('%40', '@') }, n)])), fact('Ehemaliger AD', c.formerAD), fact('Besuchsart', VISIT_MODES[c.visitMode])),
       (c.shipStreet || c.shipCity) && h('p', {}, h('b', {}, 'Lieferadresse: '), [c.shipName, c.shipStreet, [c.shipZip, c.shipCity].filter(Boolean).join(' ')].filter(Boolean).join(', ')),
       c.terrAuto && t && h('div.hinweis', {}, h('p', {}, `Das Gebiet ${t.name} hat die App nach der PLZ gewählt.`), h('div.row', { style: { 'margin-top': '8px' } }, btn('Gebiet stimmt', 'check', async () => { await put('customers', { id, terrAuto: false }); redraw(); }), btn('Anderes Gebiet', 'edit', () => go(`/kunde/${id}/bearbeiten`), 'quiet'))),

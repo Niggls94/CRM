@@ -1,3 +1,4 @@
+import { topView } from './umsatz.js';
 import { $, h, icon, today } from './util.js';
 import { S, load, unload, local, onChange, purge } from './db.js';
 import { toast, fail, btn, dialog, field, input, act } from './ui.js';
@@ -18,7 +19,7 @@ const routes = [
   [/^\/besuch$/, B.chooseCustomer], [/^\/besuch\/neu\/([\w-]+)$/, c => B.visitForm(c)], [/^\/besuch\/([\w-]+)$/, v => B.visitForm(null, v)],
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
   [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
-  [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
+  [/^\/top$/, topView], [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
   [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
   [/^\/karte$/, () => T.mapPage()], [/^\/karte\/(kunde|setzen)\/([\w-]+)$/, T.mapPage], [/^\/ortung$/, T.geoSetup], [/^\/tour\/([\d-]{10})$/, T.tourPage], [/^\/kalender(?:\/(woche|monat)(?:\/([\d-]{10}))?)?$/, T.calendar], [/^\/hotelwoche\/([\d-]{10})$/, T.hotelWeek],
   [/^\/produkte$/, V.products], [/^\/produkt\/(neu|[\w-]+)$/, V.product], [/^\/gebiete$/, V.territoriesView], [/^\/gebiete\/vorschlaege$/, V.suggestions], [/^\/gebiete\/pruefen$/, V.checkTerr],
@@ -38,7 +39,7 @@ export async function render(keep) {
   let el; try { el = await r[1](...r[0].slice(1)); } catch (e) { fail(e); el = h('div.panel', {}, h('h2', {}, 'Diese Seite lässt sich nicht anzeigen'), h('p', {}, e.message)); }
   if (my !== seq || !unlocked) return;
   const y = keep ? scrollY : scroll.get(path) || 0; cur = path;
-  const sec = ['/kunde', '/gebiet'].some(x => path.startsWith(x)) ? (path.startsWith('/gebiet') ? '/mehr' : '/kunden') : path.startsWith('/bericht') ? '/bericht/tag' : path.startsWith('/besuch') ? '/besuch' : path.startsWith('/beleg') ? '/kunden' : /^\/(karte|ortung)/.test(path) ? '/karte' : /^\/(kalender|tour|hotelwoche|planen)/.test(path) ? '/kalender' : path === '/heute' ? path : '/mehr';
+  const sec = ['/kunde', '/gebiet', '/top'].some(x => path.startsWith(x)) ? (path.startsWith('/gebiet') ? '/mehr' : '/kunden') : path.startsWith('/bericht') ? '/bericht/tag' : path.startsWith('/besuch') ? '/besuch' : path.startsWith('/beleg') ? '/kunden' : /^\/(karte|ortung)/.test(path) ? '/karte' : /^\/(kalender|tour|hotelwoche|planen)/.test(path) ? '/kalender' : path === '/heute' ? path : '/mehr';
   const main = h('main', { tabindex: -1 }, el);
   $('#app').replaceChildren(h('nav', { 'aria-label': 'Hauptmenü' }, NAV.map(([p, i, t]) => h('a', { href: '#' + p, class: p === '/besuch' ? 'neu' : '', 'aria-current': sec === p ? 'page' : null }, icon(i), t))), main);
   scrollTo(0, y); if (!keep) main.focus({ preventScroll: true });

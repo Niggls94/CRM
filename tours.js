@@ -1,4 +1,5 @@
 /* Karte, Tourenplanung, Kalender. Feste Termine stehen in "appointments", eine Tour je Tag in "tours" (Kennung tour-JJJJ-MM-TT). */
+import { missing, missingPanel } from './umsatz.js';
 import { h, icon, norm, today, fmt, fmtLong, kw, monday, addDays, addMonths, daysBetween, weekday, toDate, uid, plural, cmp, safeName } from './util.js';
 import { S, put, putAll, purge, local, matches, info, contactsOf, setting, setSetting, VISIT_MODES } from './db.js';
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, dialog, confirm, toast, shareFile } from './ui.js';
@@ -259,13 +260,14 @@ export async function addToTour(c) {
   await saveTour(t, best(l, { key: 'c' + c.id, c, geo: geoOf(c), dur: work().dur }, t).l); toast('Zur Tour hinzugefügt', 'Tour öffnen', () => go('/tour/' + o.date));
 }
 let target = 8, fromHere = true;
+let fehltAuf = '';
 export async function tourPage(d) {
   await loadF(); const t = tourOf(d), l = stopsOf(t), r = schedule(l, t), ps = places(), redraw = () => render(true), store = async x => { await saveTour(t, x); redraw(); }, n = l.filter(s => s.c).length;
   const set = k => async v => {
     if (v === '?') { v = await ortDialog(); if (!v) return redraw(); } const was = t[k]; t[k] = v; await saveTour(t, l);
     // Endet der Tag woanders, beginnt eine schon geplante Tour am nächsten Tag auch dort
     const nx = k === 'endId' && S.tours.get(tourId(addDays(d, 1))); if (nx?.stops?.length && nx.startId === was && nx.startId !== v) { await put('tours', { id: nx.id, startId: v }); toast(`${weekday(nx.date)} beginnt jetzt auch dort`); } redraw();
-  }, days = [...S.visits.values()].filter(v => v.date === d), done = c => c && days.some(v => v.customerId === c.id);
+  }, days = [...S.visits.values()].filter(v => v.date === d), done = c => c && days.some(v => v.customerId === c.id), done0 = days.map(v => v.customerId);
   const m = createMap({ view: mapView }), pts = [r.start, ...l.map(s => s.geo), r.end].filter(Boolean);
   m.set([...l.map((s, i) => s.geo && ({ lat: s.geo.lat, lon: s.geo.lon, id: s.key, solo: true, cls: 'nr' + (s.time != null ? ' fest' : ''), text: i + 1, label: `${i + 1}. ${s.c.name}`, on: () => stopDialog(s) })), ...[...new Set([t.startId, t.endId])].map(place).filter(p => p && geoOf(p)).map(p => ({ lat: p.geo.lat, lon: p.geo.lon, id: p.id, solo: true, cls: 'ort', text: p.name[0], label: p.name }))].filter(Boolean));
   m.route(l.length ? pts : []); if (pts.length) m.fit(pts, 13); m.el.classList.add('klein');
@@ -293,6 +295,7 @@ export async function tourPage(d) {
       l.length ? h('div', {}, rows) : h('p.muted', {}, 'Noch nichts geplant. Trage zuerst feste Termine ein und fülle dann auf.'),
       h('div.row', {}, btn('Fester Termin', 'cal', async () => { if (await apptDialog({ date: d })) redraw(); }), btn('Kunde', 'plus', add), l.filter(s => s.time == null).length > 1 ? btn('Beste Reihenfolge', 'route', async () => { const x = order(l, t); if (x.every((s, i) => s === l[i])) return toast('Das ist schon die beste Reihenfolge.'); await store(x); }) : null)),
       h('div.stack', {}, m.el, l.some(s => s.c) ? h('section.panel.stack', {}, h('h2', {}, 'Google Maps'), links, h('small.muted', {}, 'Google bekommt dabei die Adressen dieser Tour, keine Namen.')) : null)),
+    d >= today() && l.some(s => s.geo) ? missingPanel(missing([pts], new Set([...planned(), ...done0]), () => false, 25), { open: fehltAuf === d, toggle: () => { fehltAuf = d; redraw(); }, add: async c => { await store(best(l, { key: 'c' + c.id, c, geo: geoOf(c), dur: work().dur }, t).l); toast(`${c.name} ist eingeplant`); }, appt: async c => { if (await apptDialog({ customerId: c.id, date: d })) redraw(); } }) : null,
     h('section.panel.stack', {}, h('h2', {}, 'Auffüllen'), terrChips(redraw), h('div.row', {}, h('span', {}, 'Bis zu'), h('div', { style: { width: '92px' } }, select(Array.from({ length: 7 }, (_, i) => [String(i + 4), String(i + 4)]), String(target), v => { target = +v; }, 'Anzahl Kunden')), h('span', {}, 'Kunden'), btn('Automatisch auffüllen', 'check', auto, 'primary')), h('h2', {}, 'Vorschläge in der Nähe'), sg),
     l.some(s => !s.a) ? h('div', {}, btn('Tour leeren', 'trash', async () => { if (await confirm('Tour leeren?', 'Feste Termine bleiben im Kalender stehen.', 'Leeren', true)) await store(l.filter(s => s.a)); }, 'quiet danger')) : null);
 }
