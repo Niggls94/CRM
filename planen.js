@@ -13,11 +13,12 @@ import { apptsOn, apptsOf, apptDialog, tourOf, stopsOf, schedule, fill, order, p
 
 const MONATE = 12;
 const customersOf = () => [...S.customers.values()];
-/** Letzte Aktivität je Kunde: Besuch vor Ort, Auftrag oder Angebot. Telefonate zählen nicht. Alle auf einmal, damit es auch mit 1500 Kunden schnell bleibt. */
+/** Letzte Aktivität je Kunde: Besuch vor Ort, Auftrag, Angebot oder letzter Vorgang aus der Liste. Telefonate zählen nicht. Alle auf einmal, damit es auch mit 1500 Kunden schnell bleibt. */
 function activities() {
   const t = today(), m = new Map(customersOf().map(c => [c.id, { date: c.lastVisitImport || '', what: c.lastVisitImport ? 'Besuch' : '' }])), take = (id, d, w) => { const a = m.get(id); if (a && d && d <= t && d >= a.date) { a.date = d; a.what = w; } };
   for (const v of S.visits.values()) if (v.kind === 'besuch' && v.result !== 'nicht') take(v.customerId, v.date, 'Besuch');
-  for (const d of S.documents.values()) take(d.customerId, d.date, TYPES[d.type] || 'Beleg'); return m;
+  for (const d of S.documents.values()) take(d.customerId, d.date, TYPES[d.type] || 'Beleg');
+  for (const c of S.customers.values()) { for (const e of c.history || []) take(c.id, e.date, 'Auftrag'); if (c.lastAct && c.lastAct > (m.get(c.id)?.date || '')) take(c.id, c.lastAct, 'Vorgang'); } return m;
 }
 const ago = d => { const n = Math.floor(daysBetween(d, today()) / 30.44); return n < 1 ? 'diesen Monat' : n < 24 ? `vor ${plural(n, 'Monat', 'Monaten')}` : `vor ${Math.floor(n / 12)} Jahren`; };
 const actText = a => a.date ? `${a.what} ${ago(a.date)} (${fmt(a.date)})` : 'kein Besuch oder Beleg erfasst';

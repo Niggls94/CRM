@@ -6,6 +6,7 @@ import { btn, field, input, choice, toggle, dialog, confirm, toast, pick, progre
 import { go, render } from './main.js';
 import { top } from './views.js';
 import { dec, money, totals, nextNo, docsOf } from './orders.js';
+import { mergeHistory } from './historie.js';
 
 export const clean = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 export const MAIL = /[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/u;
@@ -290,11 +291,13 @@ const weight = c => visitsOf(c.id).length * 3 + docsOf(c.id).length * 2 + contac
 export async function mergeCustomers(keepId, dropId) {
   const a = S.customers.get(keepId), b = S.customers.get(dropId); if (!a || !b || a === b) throw new Error('Diese Kunden gibt es so nicht mehr.');
   if ((await local.drafts()).some(d => d.cid === dropId)) throw new Error(`Bei "${b.name}" ist noch ein angefangener Bericht oder Beleg offen. Bitte zuerst fertigstellen oder verwerfen.`);
-  const up = { ...a }, rest = [], N = { name: 'Firma', name2: 'Zusatz', number: 'Kundennummer', phone: 'Telefon', email: 'E-Mail', klass: 'Klasse', visitHint: 'Besuchshinweis' }, adrKey = c => streetKey(c.street || '') + (c.zip || '') + norm(c.city), sig = c => [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), shipSig = c => [c.shipName, c.shipStreet, c.shipZip, c.shipCity].filter(Boolean).join(' ');
+  const up = { ...a }, rest = [], N = { name: 'Firma', name2: 'Zusatz', number: 'Kundennummer', formerAD: 'Ehemaliger AD', klass: 'Klasse', visitHint: 'Besuchshinweis' }, adrKey = c => streetKey(c.street || '') + (c.zip || '') + norm(c.city), sig = c => [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), shipSig = c => [c.shipName, c.shipStreet, c.shipZip, c.shipCity].filter(Boolean).join(' ');
   if (!a.street && !a.zip && !a.city) Object.assign(up, { street: b.street, zip: b.zip, city: b.city, geo: b.geo }); else if (sig(b) && adrKey(a) !== adrKey(b)) { if ((!a.street || !a.zip) && (!a.zip || !b.zip || a.zip === b.zip)) { up.street ||= b.street; up.zip ||= b.zip; up.city ||= b.city; } if (adrKey(up) !== adrKey(b)) rest.push('Adresse: ' + sig(b)); }
   if (!shipSig(a)) Object.assign(up, { shipName: b.shipName || '', shipStreet: b.shipStreet || '', shipZip: b.shipZip || '', shipCity: b.shipCity || '' }); else if (shipSig(b) && norm(shipSig(a)) !== norm(shipSig(b))) rest.push('Lieferadresse: ' + shipSig(b));
   for (const k in N) if (b[k]) { if (!a[k]) up[k] = b[k]; else if (norm(a[k]) !== norm(b[k])) rest.push(`${N[k]}: ${b[k]}`); }
   for (const k of ['territoryId', 'rhythmWeeks', 'visitMode']) up[k] ||= b[k] || ''; if ((b.lastVisitImport || '') > (a.lastVisitImport || '')) up.lastVisitImport = b.lastVisitImport; if (!b.inactive) up.inactive = false;
+  for (const [k, m, key] of [['phone', 'phoneMore', s => s.replace(/\D/g, '').replace(/^(0049|49)?0?/, '') || s], ['email', 'emailMore', s => s.toLowerCase()]]) { const l = []; for (const v of [a[k], a[m], b[k], b[m]].flatMap(x => String(x || '').split(/[,;]/)).map(x => x.trim())) if (v && !l.some(x => key(x) === key(v))) l.push(v); up[k] = l[0] || ''; up[m] = l.slice(1).join(', '); }
+  if ((b.lastAct || '') > (a.lastAct || '')) up.lastAct = b.lastAct; if (b.history?.length) up.history = mergeHistory(b.history, a.history);
   up.notes = [a.notes, b.notes && !String(a.notes || '').includes(b.notes) ? b.notes : '', rest.length ? `Aus zusammengelegtem Eintrag:\n${rest.join('\n')}` : ''].filter(Boolean).join('\n');
   const list = [['customers', up]], ks = contactsOf(keepId), gone = [['customers', dropId, keepId]], map = new Map();
   contactsOf(dropId).forEach((k, i) => { const x = ks.find(y => person(y.name) === person(k.name) && person(k.name)); if (x) { const u = { ...x }; for (const f of ['role', 'phone', 'mobile', 'email', 'note']) if (k[f]) { if (!u[f]) u[f] = k[f]; else if (norm(u[f]) !== norm(k[f])) u.note = [u.note, k[f]].filter(Boolean).join('\n'); } list.push(['contacts', u]); map.set(k.id, x.id); gone.push(['contacts', k.id, x.id]); } else list.push(['contacts', { ...k, customerId: keepId, order: ks.length + i }]); });

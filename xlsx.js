@@ -33,7 +33,7 @@ async function readXlsx(buf) {
   const tags = (d, n) => d ? [...d.getElementsByTagNameNS('*', n)] : [];
   const wb = await xml('xl/workbook.xml'); if (!wb) throw new Error('Diese Datei ist keine Excel-Tabelle.');
   const rel = Object.fromEntries(tags(await xml('xl/_rels/workbook.xml.rels'), 'Relationship').map(r => [r.getAttribute('Id'), r.getAttribute('Target')]));
-  const text = n => tags(n, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+  const text = n => tags(n, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('').replace(/_x([0-9A-Fa-f]{4})_/g, (_, c) => String.fromCharCode(parseInt(c, 16))).replace(/\r\n?/g, '\n').replace(/\n{2,}/g, '\n');
   const ss = tags(await xml('xl/sharedStrings.xml'), 'si').map(text);
   const st = await xml('xl/styles.xml');
   const custom = Object.fromEntries(tags(st, 'numFmt').map(n => [n.getAttribute('numFmtId'), n.getAttribute('formatCode')]));

@@ -81,8 +81,8 @@ export function findCustomer(e) {
   if (refs.size) for (const d of S.documents.values()) if (d.ref && refs.has(d.ref)) byRef.set(d.customerId, d.ref);
   const out = []; for (const c of S.customers.values()) {
     const why = [], ks = contactsOf(c.id), add = (p, w) => { s += p; why.push(w); }; let s = 0; if (c.number && num.has(String(c.number).trim())) add(100, 'Kundennummer'); if (byRef.has(c.id)) add(90, `Angebot ${byRef.get(c.id)}`);
-    const em = [c.email, ...ks.map(k => k.email)].filter(Boolean).map(x => x.toLowerCase().trim()); if (em.some(x => ms.has(x))) add(85, 'E-Mail-Adresse'); else if (em.some(x => !FREE.test(x) && doms.has(x.split('@')[1]))) add(40, 'E-Mail-Endung');
-    if ([c.phone, ...ks.flatMap(k => [k.phone, k.mobile])].some(p => p && ph.has(phoneKey(p)))) add(60, 'Telefonnummer'); const z = c.zip && zips.has(String(c.zip)); if (z && c.street && /\d/.test(c.street) && sk.includes(streetKey(c.street))) add(55, 'Anschrift');
+    const em = [c.email, ...String(c.emailMore || '').split(','), ...ks.map(k => k.email)].filter(Boolean).map(x => x.toLowerCase().trim()); if (em.some(x => ms.has(x))) add(85, 'E-Mail-Adresse'); else if (em.some(x => !FREE.test(x) && doms.has(x.split('@')[1]))) add(40, 'E-Mail-Endung');
+    if ([c.phone, ...String(c.phoneMore || '').split(','), ...ks.flatMap(k => [k.phone, k.mobile])].some(p => p && ph.has(phoneKey(p)))) add(60, 'Telefonnummer'); const z = c.zip && zips.has(String(c.zip)); if (z && c.street && /\d/.test(c.street) && sk.includes(streetKey(c.street))) add(55, 'Anschrift');
     const nk = nameKey(c.name); if (nk.length > 5 && hay.includes(nk)) add(z ? 60 : 40, 'Firmenname'); else if (s && z) s += 4; if (ks.some(k => { const n = norm(k.name).replace(/^(herrn?|frau)\s+/, ''); return n.includes(' ') && ct.includes(n); })) add(25, 'Ansprechpartner'); if (s) out.push({ c, s: s - (c.inactive ? 5 : 0), why });
   }
   return out.sort((a, b) => b.s - a.s).slice(0, 4);

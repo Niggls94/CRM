@@ -1,6 +1,6 @@
 /* Angebote und Aufträge: Preise, Formular, Unterschrift, PDF nach Vorlage, Ablage beim Kunden und im Tagesbericht */
 import { h, icon, today, nowTime, fmt, uid, norm, cmp, plural, debounce, safeName } from './util.js';
-import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, visitsOf } from './db.js';
+import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, visitsOf, documentsOf } from './db.js';
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, searchList, shareFile, confirm, dialog, toast, pick, viewPdf } from './ui.js';
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
@@ -34,7 +34,7 @@ export function totals(d) {
   return { lines, sub, rab, off, net, frei };
 }
 const docs = () => [...S.documents.values()];
-export const docsOf = cid => docs().filter(d => d.customerId === cid).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+export const docsOf = cid => documentsOf(cid).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 export const docTitle = d => d.type === 'auftrag' ? `Auftrag ${d.no || d.ref || 'ohne Nummer'}` : ['Angebot', d.ref].filter(Boolean).join(' ');
 /** Eingelesene Altbelege zählen nur mit, wenn ihre Nummer zur laufenden Reihe passt. */
 export const nextNo = () => Math.max(setting('nextOrderNo') || 350, ...docs().filter(d => d.type === 'auftrag' && (!d.imported || +d.no < (setting('nextOrderNo') || 350) + 500)).map(d => (parseInt(d.no) || 0) + 1));

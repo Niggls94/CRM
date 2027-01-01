@@ -1,4 +1,6 @@
 /* Tages-/Wochenbericht und PDF-Kartei */
+import { ordersOf, itemText } from './historie.js';
+import { docTitle, money } from './orders.js';
 import { S, setting, RESULTS, VISIT_MODES, KINDS, contactsOf, visitsOf, followupsOf, filesOf, info } from './db.js';
 import { fmt, kw, addDays, cmp } from './util.js';
 import { Pdf, loadFonts, wrap } from './pdf.js';
@@ -73,10 +75,11 @@ export async function cardPdf(c, { internal = false } = {}) {
   para(c.name, { f: 'b', size: 17 }); if (c.name2) para(c.name2, { size: 11 }); y += 6;
   const i = info(c), t = S.territories.get(c.territoryId);
   row('Kundennummer', c.number); row('Anschrift', [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '));
-  row('Telefon', c.phone); row('E-Mail', c.email); row('Gebiet', t?.name); row('Kundenklasse', c.klass && `${c.klass}${i.weeks ? `, alle ${i.weeks} Wochen` : ''}`);
-  row('Besuchsart', VISIT_MODES[c.visitMode]); row('Hinweis zum Besuch', c.visitHint); row('Letzter Besuch', fmt(i.last)); if (c.inactive) row('Status', 'inaktiv');
+  row('Lieferadresse', [c.shipName, c.shipStreet, [c.shipZip, c.shipCity].filter(Boolean).join(' ')].filter(Boolean).join(', ')); row('Telefon', [c.phone, c.phoneMore].filter(Boolean).join(', ')); row('E-Mail', [c.email, c.emailMore].filter(Boolean).join(', ')); row('Gebiet', t?.name); row('Kundenklasse', c.klass && `${c.klass}${i.weeks ? `, alle ${i.weeks} Wochen` : ''}`);
+  row('Besuchsart', VISIT_MODES[c.visitMode]); row('Hinweis zum Besuch', c.visitHint); row('Letzter Besuch', fmt(i.visit)); row('Letzter Vorgang', fmt(i.act)); row('Ehemaliger AD', c.formerAD); if (c.inactive) row('Status', 'inaktiv');
   const ks = contactsOf(c.id); if (ks.length) { h2('Ansprechpartner'); for (const k of ks) { para([k.name, k.role].filter(Boolean).join(', '), { f: 'b' }); const d = [k.phone, k.mobile, k.email, k.note].filter(Boolean).join(', '); if (d) para(d); y += 3; } }
   if (c.notes) { h2('Notizen'); para(c.notes); }
+  const ol = ordersOf(c); if (ol.length) { h2('Bestellhistorie'); for (const e of ol) { need(28); para([fmt(e.date), e.no && 'Rechnung ' + e.no, e.own && docTitle(e.doc), e.sum != null && money(e.sum) + ' €'].filter(Boolean).join('  '), { f: 'b' }); if (e.items.length) para(e.items.map(itemText).join('; ')); y += 3; } }
   const fu = followupsOf(c.id).filter(f => !f.done); if (fu.length) { h2('Offene Wiedervorlagen'); fu.forEach(f => para(`${fmt(f.date)}  ${f.text || ''}`)); }
   const vs = visitsOf(c.id); if (vs.length) {
     h2('Besuche und Berichte');

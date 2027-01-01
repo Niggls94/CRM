@@ -12,7 +12,7 @@ const ALL = [...DATA, 'purged', 'blobs', 'local'];
 const VERSION = 1;
 let db, chan;
 export const S = Object.fromEntries([...DATA, 'purged'].map(s => [s, new Map()]));
-const byCust = { contacts: new Map(), visits: new Map(), followups: new Map(), files: new Map() };
+const byCust = { contacts: new Map(), visits: new Map(), followups: new Map(), files: new Map(), documents: new Map() };
 const listeners = new Set();
 export const onChange = f => { listeners.add(f); return () => listeners.delete(f); };
 
@@ -128,7 +128,7 @@ export async function purge(list) {
 export async function purgeCustomer(id) {
   const l = [['customers', id]];
   for (const s in byCust) for (const x of byCust[s].get(id) || []) l.push([s, x]);
-  for (const s of ['documents', 'appointments']) for (const r of S[s].values()) if (r.customerId === id) l.push([s, r.id]);
+  for (const s of ['appointments']) for (const r of S[s].values()) if (r.customerId === id) l.push([s, r.id]);
   for (const d of await local.drafts()) if (d.cid === id) await local.del(d.key);
   const ap = new Set(l.filter(x => x[0] === 'appointments').map(x => x[1])), tr = [...S.tours.values()].filter(t => t.stops?.some(s => s.c === id || ap.has(s.a)));
   if (tr.length) await putAll(tr.map(t => ['tours', { id: t.id, stops: t.stops.filter(s => s.c !== id && !ap.has(s.a)) }]));
@@ -143,6 +143,7 @@ export const contactsOf = cid => of('contacts', cid).sort((a, b) => (a.order ?? 
 export const visitsOf = cid => of('visits', cid).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
 export const followupsOf = cid => of('followups', cid).sort((a, b) => a.date.localeCompare(b.date));
 export const filesOf = cid => of('files', cid).filter(f => !f.pending);
+export const documentsOf = cid => of('documents', cid);
 export const filesOfVisit = v => of('files', v.customerId).filter(f => f.visitId === v.id);
 export const sheetsOf = pid => [...S.files.values()].filter(f => f.productId === pid);
 
@@ -154,18 +155,20 @@ const cache = new Map(), searchC = new Map();
 export const VISIT_MODES = { termin: 'Nur mit Termin', bevorzugt: 'Termin bevorzugt', spontan: 'Spontan möglich', nurspontan: 'Nur spontan' };
 export const RESULTS = { bestellung: 'Bestellung', angebot: 'Angebot nötig', kein: 'Kein Bedarf', nicht: 'Nicht erreicht' };
 export const KINDS = { foto: 'Foto', datei: 'Datei', angebot: 'Angebot', auftrag: 'Auftrag', datenblatt: 'Datenblatt', mail: 'Mail' };
-/** Letzter Besuch, nächster fälliger Besuch und Status eines Kunden. */
+/** Letzter Besuch, letzter Vorgang (Auftrag, Angebot, Rechnung), nächster fälliger Besuch und Status. Für die Fälligkeit zählt das spätere von beiden. */
 export function info(c) {
   let i = cache.get(c.id);
   if (i && i.day === today()) return i;
-  let last = c.lastVisitImport || '';
-  for (const v of of('visits', c.id)) if (v.result !== 'nicht' && (v.kind === 'besuch' || setting('phoneCounts')) && v.date > last) last = v.date;
+  const t = today(); let visit = c.lastVisitImport || '', act = c.lastAct || '';
+  for (const v of of('visits', c.id)) if (v.result !== 'nicht' && (v.kind === 'besuch' || setting('phoneCounts')) && v.date > visit) visit = v.date;
+  for (const d of of('documents', c.id)) if (d.date > act && d.date <= t) act = d.date;
+  for (const e of c.history || []) if (e.date > act && e.date <= t) act = e.date;
+  const last = act > visit ? act : visit;
   const weeks = c.rhythmWeeks || (c.klass ? setting('rhythm')[c.klass] : 0);
   const due = last && weeks ? addDays(last, weeks * 7) : '';
-  const t = today();
   const status = c.inactive ? 'inactive' : !last ? 'never' : !due ? 'none' : due < t ? 'overdue' : due <= addDays(t, 14) ? 'soon' : 'ok';
   const f = of('followups', c.id).filter(x => !x.done).map(x => x.date).sort()[0] || '';
-  i = { last, weeks, due, status, next: f, day: t }; cache.set(c.id, i); return i;
+  i = { last, visit, act, what: act > visit ? 'Vorgang' : 'Besuch', weeks, due, status, next: f, day: t }; cache.set(c.id, i); return i;
 }
 export function searchText(c) {
   let s = searchC.get(c.id);
