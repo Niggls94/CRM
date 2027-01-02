@@ -1,9 +1,10 @@
 /* Angebote und Aufträge: Preise, Formular, Unterschrift, PDF nach Vorlage, Ablage beim Kunden und im Tagesbericht */
 import { h, icon, today, nowTime, fmt, uid, norm, cmp, plural, debounce, safeName } from './util.js';
-import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, visitsOf, documentsOf } from './db.js';
+import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, visitsOf, documentsOf, sheetsOf } from './db.js';
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, searchList, shareFile, confirm, dialog, toast, pick, viewPdf } from './ui.js';
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
+import { sheetBtn, sheetPicker, showSheets } from './blatt.js';
 import { orderHint } from './sync.js';
 import { Pdf, loadFonts, wrap } from './pdf.js';
 
@@ -104,7 +105,7 @@ async function docForm(type, cid, id) {
         it.check && h('p.hinweis', {}, 'Aus der Preisliste: ' + it.check),
         h('div.zahlen', {}, field('Menge', qty), field('Preis je Stück €', price), field('Rabatt %', input(it, 'disc', { inputmode: 'decimal', change: ch }))),
         field('Zusatz (Farbe, Größe, Hinweis)', input(it, 'extra', { change: ch })),
-        h('div.row.between', {}, it.manual && it.tiers?.length ? btn('Listenpreis', 'check', () => { it.manual = false; it.price = ''; drawItems(); ch(); }, 'quiet') : h('span'), h('b.netto')));
+        h('div.row.between', {}, it.manual && it.tiers?.length ? btn('Listenpreis', 'check', () => { it.manual = false; it.price = ''; drawItems(); ch(); }, 'quiet') : null, sheetBtn(it.productId), h('b.netto', { style: { 'margin-left': 'auto' } })));
     }));
     drawSum();
   };
@@ -139,7 +140,7 @@ async function docForm(type, cid, id) {
   return h('div.stack', {}, top(`${old ? docTitle(old) : 'Neu: ' + TYPES[d.type]}, ${c.name}`, '/kunde/' + cid),
     !setting('company') ? h('p.hinweis', {}, 'Die Firmendaten und das Logo fehlen noch. Lies unter "Mehr", "Produkte" zuerst die Katalogdatei ein.') : null,
     sec('', h('div.grid2', {}, d.type === 'auftrag' ? inp(d, 'no', 'Auftragsnummer', { inputmode: 'numeric' }) : null, inp(d, 'date', 'Datum', { type: 'date' }), inp(d, 'custOrderNo', 'Kundenauftragsnummer')), d.type === 'auftrag' && !old ? await orderHint() : null),
-    h('h2', {}, 'Artikel'), items, btn('Artikel hinzufügen', 'plus', addItem, 'big'),
+    h('h2', {}, 'Artikel'), items, h('div.grid2', {}, btn('Artikel hinzufügen', 'plus', addItem, 'big'), btn('Datenblatt zeigen', 'eye', async () => { const f = await sheetPicker(); if (f) showSheets([f]); }, 'big')),
     sec('Summe', inp(d, 'disc', 'Rabatt auf die Gesamtsumme in %', { inputmode: 'decimal' }), h('div.field', {}, h('span.lab', {}, 'Lieferung'), choice('Lieferung', [['auto', `Automatisch (ab ${FREI_AB} € frei Haus)`], ['unfrei', 'Unfrei ab Werk'], ['frei', 'Frei Haus']], d.delivery, v => { d.delivery = v; ch(); })), sum),
     sec('Ansprechpartner', ks.length > 1 ? select([['', 'Ansprechpartner wählen'], ...ks.map(k => [k.id, k.name])], ks.find(k => k.name === d.contactName)?.id || '', v => { const k = S.contacts.get(v); if (!k) return; d.contactName = k.name; d.phone = k.phone || k.mobile || c.phone || ''; d.email = k.email || c.email || ''; ch(); persist().then(() => render(true)); }, 'Ansprechpartner') : null, h('div.grid2', {}, inp(d, 'contactName', 'Z. Hd. von'), inp(d, 'phone', 'Telefon', { type: 'tel' }), inp(d, 'email', 'E-Mail', { type: 'email' }))),
     h('details.panel', { open: !sameAddr(d.ship, d.bill) }, h('summary', {}, h('b', {}, 'Liefer- und Rechnungsadresse')), h('div.cols', { style: { 'margin-top': '14px' } }, h('div.stack', {}, h('h2', {}, 'Lieferadresse'), addrFields(d.ship)), h('div.stack', {}, h('h2', {}, 'Rechnungsadresse'), addrFields(d.bill))),
@@ -189,10 +190,10 @@ async function removeDoc(d) {
 function productPicker() {
   const n = {}; for (const d of docs()) for (const i of d.items) if (i.productId) n[i.productId] = (n[i.productId] || 0) + 1;
   const all = [...S.products.values()].map(p => ({ p, s: norm([p.sku, p.name, p.group].join(' ')) + ' ' + String(p.sku).replace(/\D/g, '') })).sort((a, b) => (n[b.p.id] || 0) - (n[a.p.id] || 0) || cmp(a.p.sku || 'z', b.p.sku || 'z'));
-  let el, typed = '';
+  let el, typed = ''; const blatt = new Set(); for (const f of S.files.values()) if (f.kind === 'datenblatt') for (const id of [f.productId, ...(f.productIds || [])]) blatt.add(id);
   return dialog('Artikel wählen', close => {
     el = searchList('Name oder Artikelnummer', w => { const r = all.filter(x => w.every(y => x.s.includes(y))).map(x => x.p); typed = el?.querySelector('input').value.trim() || ''; return typed ? [...r, { free: typed }] : r; },
-      p => p.free ? h('button.line', { type: 'button', onclick: () => close({ name: p.free }) }, h('span', {}, h('b', {}, `"${p.free}" als freie Position`), h('small.muted', {}, 'Preis selbst eintragen'))) : h('button.line', { type: 'button', onclick: () => close(p) }, h('span', {}, h('b', {}, p.name), h('small.muted', {}, [p.sku, p.group, p.lager && 'Lagerbereinigung'].filter(Boolean).join(', '))), h('span.state', {}, p.tiers?.length ? (p.tiers.length > 1 ? 'ab ' : '') + unit(Math.min(...p.tiers.map(t => t[1]))) + ' €' : 'ohne Preis')), { focus: true });
+      p => p.free ? h('button.line', { type: 'button', onclick: () => close({ name: p.free }) }, h('span', {}, h('b', {}, `"${p.free}" als freie Position`), h('small.muted', {}, 'Preis selbst eintragen'))) : h('div.zeilemitblatt', {}, h('button.line', { type: 'button', onclick: () => close(p) }, h('span', {}, h('b', {}, p.name), h('small.muted', {}, [p.sku, p.group, p.lager && 'Lagerbereinigung'].filter(Boolean).join(', '))), h('span.state', {}, p.tiers?.length ? (p.tiers.length > 1 ? 'ab ' : '') + unit(Math.min(...p.tiers.map(t => t[1]))) + ' €' : 'ohne Preis')), blatt.has(p.id) ? h('button.iconbtn', { type: 'button', 'aria-label': 'Datenblatt ' + p.name, title: 'Datenblatt', onclick: () => showSheets(sheetsOf(p.id), 0, { voll: true }) }, icon('eye')) : null), { focus: true });
     return el;
   });
 }

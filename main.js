@@ -1,3 +1,4 @@
+import { sheetsView } from './blatt.js';
 import { topView } from './umsatz.js';
 import { $, h, icon, today } from './util.js';
 import { S, load, unload, local, onChange, purge } from './db.js';
@@ -19,7 +20,7 @@ const routes = [
   [/^\/besuch$/, B.chooseCustomer], [/^\/besuch\/neu\/([\w-]+)$/, c => B.visitForm(c)], [/^\/besuch\/([\w-]+)$/, v => B.visitForm(null, v)],
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
   [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
-  [/^\/top$/, topView], [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
+  [/^\/top$/, topView], [/^\/datenblaetter$/, sheetsView], [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
   [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
   [/^\/karte$/, () => T.mapPage()], [/^\/karte\/(kunde|setzen)\/([\w-]+)$/, T.mapPage], [/^\/ortung$/, T.geoSetup], [/^\/tour\/([\d-]{10})$/, T.tourPage], [/^\/kalender(?:\/(woche|monat)(?:\/([\d-]{10}))?)?$/, T.calendar], [/^\/hotelwoche\/([\d-]{10})$/, T.hotelWeek],
   [/^\/produkte$/, V.products], [/^\/produkt\/(neu|[\w-]+)$/, V.product], [/^\/gebiete$/, V.territoriesView], [/^\/gebiete\/vorschlaege$/, V.suggestions], [/^\/gebiete\/pruefen$/, V.checkTerr],
