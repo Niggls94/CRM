@@ -8,6 +8,7 @@ import { docsOf, docRow, importCatalog, dec, unit, money, TYPES } from './orders
 import { todayPanel, customerDates } from './tours.js';
 import { suggestPanel, wunschPanel } from './planen.js';
 import { mergeWith } from './oldorders.js';
+import { visitTag, openPanel, isClosed } from './besuch.js';
 import { historyPanel } from './historie.js';
 import { sheetBtn, sheetPicker, detach } from './blatt.js';
 import { softTag, softSeat, sumOf, countOf, yearChoice, yearText } from './umsatz.js';
@@ -30,18 +31,18 @@ export const tel = s => 'tel:' + String(s).replace(/[^\d+]/g, '').replace(/^49(?
 export async function home() {
   await loadF(); const t = today(), box = h('div.stack');
   const vs = [...S.visits.values()].filter(v => v.date === t).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = [await syncBanner(), await backupBanner()];
+  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = [await syncBanner(), await backupBanner()], offen = await openPanel();
   const lists = h('div.cols');
   const draw = () => {
     const end = addDays(t, 7), fu = [...S.followups.values()].filter(f => !f.done && f.date <= end && S.customers.has(f.customerId) && inTerr(S.customers.get(f.customerId))).sort((a, b) => a.date.localeCompare(b.date));
     const over = [...S.customers.values()].filter(c => inTerr(c) && info(c).status === 'overdue').length;
     lists.replaceChildren(
       h('section.panel', {}, h('h2', {}, 'Wiedervorlagen bis ' + fmt(end)), fu.length ? h('div', {}, fu.map(f => followRow(f, true))) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
-      h('section.panel.stack', {}, h('h2', {}, 'Heute erledigt'), vs.length ? h('div.list', {}, vs.map(v => { const c = S.customers.get(v.customerId); return h('a.line', { href: '#/besuch/' + v.id, style: { '--c': S.territories.get(c?.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c?.name || ''), h('small.muted', {}, [v.time, c?.city].filter(Boolean).join(' '))), h('span.state', {}, metaLine(v).split(':')[0])); })) : h('p.muted', {}, 'Noch kein Besuch erfasst.'),
+      h('section.panel.stack', {}, h('h2', {}, vs.length ? `Besuche heute, ${vs.filter(isClosed).length} von ${vs.length} abgeschlossen` : 'Besuche heute'), vs.length ? h('div.list', {}, vs.map(v => { const c = S.customers.get(v.customerId); return h('a.line', { href: '#/besuch/' + v.id, style: { '--c': S.territories.get(c?.territoryId)?.color || 'transparent' } }, h('span', {}, h('b', {}, c?.name || ''), h('small.muted', {}, [v.time, c?.city].filter(Boolean).join(' '))), h('span.state', {}, visitTag(v), h('small', {}, metaLine(v).split(':')[0]))); })) : h('p.muted', {}, 'Noch kein Besuch erfasst.'),
         over ? btn(plural(over, 'Kunde ist überfällig', 'Kunden sind überfällig'), 'bell', () => { Object.assign(F, LEER(), { terr: F.terr, status: 'overdue', sort: 'due' }); go('/kunden'); }, 'wide') : null));
   };
   draw();
-  return h('div.stack', {}, h('div.top', {}, h('div', { style: { flex: 1 } }, h('h1', {}, fmtLong(t)), h('p.muted', {}, 'Kalenderwoche ' + kw(t)))), banner,
+  return h('div.stack', {}, h('div.top', {}, h('div', { style: { flex: 1 } }, h('h1', {}, fmtLong(t)), h('p.muted', {}, 'Kalenderwoche ' + kw(t)))), banner, offen,
     drafts.map(d => h('div.banner', {}, h('span', {}, h('b', {}, `Angefangen: ${d.doc ? TYPES[d.type] : 'Bericht'}, ${S.customers.get(d.cid).name}`), h('small', {}, 'Deine Eingaben sind noch da.')), btn('Weiterschreiben', 'edit', () => go(d.doc ? (d.vid ? '/beleg/' + d.vid : `/beleg/neu/${d.type}/${d.cid}`) : d.vid ? '/besuch/' + d.vid : '/besuch/neu/' + d.cid)))),
     h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')),
     S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, h('div.row', { style: { 'justify-content': 'center' } }, btn('Alte Aufträge einlesen', 'file', () => go('/altbelege'), 'primary'), btn('Excel-Liste einlesen', 'file', () => go('/import'))), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
@@ -138,7 +139,7 @@ export async function customer(id) {
 }
 function visitEntry(v, redraw) {
   const fs = filesOfVisit(v).filter(f => !f.pending), x = [v.contactName, v.orderNo && 'Auftrag ' + v.orderNo, v.isNew && 'Neukunde', v.demo && 'Demo'].filter(Boolean).join(', ');
-  return h('div.eintrag', {}, h('header', {}, h('b', {}, fmt(v.date)), h('span', {}, metaLine(v)), x && h('span.muted', {}, x), h('a.iconbtn', { href: '#/besuch/' + v.id, 'aria-label': 'Bericht bearbeiten' }, icon('edit'))),
+  return h('div.eintrag', {}, h('header', {}, h('b', {}, fmt(v.date)), h('span', {}, metaLine(v)), visitTag(v), x && h('span.muted', {}, x), h('a.iconbtn', { href: '#/besuch/' + v.id, 'aria-label': 'Bericht bearbeiten' }, icon('edit'))),
     v.result === 'bestellung' && v.items?.length ? h('p', {}, itemsText(v)) : null, v.note && h('p.pre', {}, v.note), v.internalNote && h('p.pre.muted', {}, 'Intern: ' + v.internalNote), fs.length ? h('div.files', {}, fs.map(f => fileTile(f, redraw))) : null);
 }
 async function delCustomer(c) {

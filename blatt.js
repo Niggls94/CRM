@@ -30,24 +30,29 @@ function zoomBild(url, name, onSwipe) {
   img.onload = fit; const ob = new ResizeObserver(() => img.naturalWidth && fit()); ob.observe(el); el.step = n => to(z * (n > 0 ? 1.5 : 1 / 1.5)); el.stop = () => ob.disconnect(); return el;
 }
 export function closeSheet() { schau?.close(); }
+const ib = (t, ic, fn) => h('button.iconbtn', { type: 'button', 'aria-label': t, title: t, onclick: act(fn) }, '+−'.includes(ic) ? ic : icon(ic));
+/** Fenster, das im Vollbild oder auf breiten Bildschirmen neben dem Formular steht. Es ist immer nur eines offen. */
+export function shell(label, { voll, tools = [], onEnd = () => { } } = {}) {
+  closeSheet(); let mode = voll || !breit() ? 'voll' : label === 'Datenblatt' ? seite : 'neben'; const box = h('div.blattbild'), name = h('b'), zahl = h('small.muted'), d = h('dialog.blattschau', { 'aria-label': label });
+  const wechsel = btn('', 'eye', () => { mode = mode === 'voll' ? 'neben' : 'voll'; if (label === 'Datenblatt') seite = mode; open(); }, 'quiet');
+  const open = () => { if (d.open) { d.dataset.wechsel = 1; d.close(); } d.className = 'blattschau ' + mode; document.body.classList.toggle('mitblatt', mode === 'neben'); wechsel.querySelector('span').textContent = mode === 'voll' ? 'Daneben' : 'Vollbild'; wechsel.hidden = !breit() || voll; mode === 'voll' ? d.showModal() : d.show(); };
+  const end = () => { onEnd(); document.body.classList.remove('mitblatt'); removeEventListener('hashchange', onHash); schau = null; d.remove(); }, onHash = () => d.close();
+  d.addEventListener('close', () => { if (d.dataset.wechsel) { delete d.dataset.wechsel; return; } end(); });
+  d.append(h('div.blattkopf', {}, h('span', {}, name, zahl), tools, wechsel, ib('Schließen', 'x', () => d.close())), box);
+  document.body.append(d); schau = { close: () => { delete d.dataset.wechsel; d.open ? d.close() : end(); } }; addEventListener('hashchange', onHash); open(); return { d, box, name, zahl };
+}
 /** Zeigt Datenblätter. Im Vollbild oder auf breiten Bildschirmen auch neben dem Auftrag. */
 export function showSheets(list, i = 0, { voll } = {}) {
-  closeSheet(); if (!list.length) return toast('Für diesen Artikel gibt es kein Datenblatt.'); let cur = null, url = '', mode = voll || !breit() ? 'voll' : seite, my = 0;
-  const box = h('div.blattbild'), name = h('b'), zahl = h('small.muted'), d = h('dialog.blattschau', { 'aria-label': 'Datenblatt' });
-  const free = () => { cur?.stop?.(); if (url) URL.revokeObjectURL(url); url = ''; cur = null; };
-  const draw = async () => {
-    const f = list[i], run = ++my; free(); name.textContent = title(f); zahl.textContent = list.length > 1 ? `${i + 1} von ${list.length}` : ''; box.replaceChildren(); const data = await blob(f.id); if (run !== my || !schau) return;
-    if (!data) return box.replaceChildren(h('p.blattleer', {}, 'Der Inhalt dieses Datenblatts fehlt auf diesem Gerät. Gleiche die Geräte ab.'));
-    const pdf = f.mime === 'application/pdf'; for (const b of [plus, minus]) b.hidden = pdf; if (pdf) cur = pdfPane(async () => data.slice(0)); else { url = URL.createObjectURL(new Blob([data], { type: f.mime })); cur = zoomBild(url, title(f), next); } box.replaceChildren(cur);
-  };
-  const next = n => { if (list.length < 2) return; i = (i + n + list.length) % list.length; draw(); };
-  const ib = (t, ic, fn) => h('button.iconbtn', { type: 'button', 'aria-label': t, title: t, onclick: act(fn) }, '+−'.includes(ic) ? ic : icon(ic));
-  const plus = ib('Größer', '+', () => cur?.step?.(1)), minus = ib('Kleiner', '−', () => cur?.step?.(-1)), wechsel = btn('', 'eye', () => { mode = mode === 'voll' ? 'neben' : 'voll'; seite = mode; open(); }, 'quiet');
-  const open = () => { if (d.open) { d.dataset.wechsel = 1; d.close(); } d.className = 'blattschau ' + mode; document.body.classList.toggle('mitblatt', mode === 'neben'); wechsel.querySelector('span').textContent = mode === 'voll' ? 'Daneben' : 'Vollbild'; wechsel.hidden = !breit() || voll; mode === 'voll' ? d.showModal() : d.show(); };
-  const end = () => { free(); document.body.classList.remove('mitblatt'); removeEventListener('hashchange', onHash); schau = null; d.remove(); }, onHash = () => d.close();
-  d.addEventListener('close', () => { if (d.dataset.wechsel) { delete d.dataset.wechsel; return; } end(); }); d.addEventListener('keydown', e => { if (e.key === 'ArrowRight') next(1); if (e.key === 'ArrowLeft') next(-1); });
-  d.append(h('div.blattkopf', {}, h('span', {}, name, zahl), minus, plus, list.length > 1 ? ib('Voriges', 'left', () => next(-1)) : null, list.length > 1 ? ib('Nächstes', 'right', () => next(1)) : null, wechsel, ib('Teilen', 'share', async () => { const f = list[i], data = await blob(f.id); if (data) await shareFile(data, safeName(f.name), f.mime); }), ib('Schließen', 'x', () => d.close())), box); for (const x of [...d.querySelectorAll('.blattkopf')]) x.normalize();
-  document.body.append(d); schau = { close: () => { delete d.dataset.wechsel; d.open ? d.close() : end(); } }; addEventListener('hashchange', onHash); open(); draw();
+  if (!list.length) return toast('Für diesen Artikel gibt es kein Datenblatt.'); let cur = null, url = '', my = 0;
+  const free = () => { cur?.stop?.(); if (url) URL.revokeObjectURL(url); url = ''; cur = null; }, next = n => { if (list.length < 2) return; i = (i + n + list.length) % list.length; draw(); };
+  const plus = ib('Größer', '+', () => cur?.step?.(1)), minus = ib('Kleiner', '−', () => cur?.step?.(-1));
+  const s = shell('Datenblatt', { voll, onEnd: () => { my++; free(); }, tools: [minus, plus, list.length > 1 ? ib('Voriges', 'left', () => next(-1)) : null, list.length > 1 ? ib('Nächstes', 'right', () => next(1)) : null, ib('Teilen', 'share', async () => { const f = list[i], data = await blob(f.id); if (data) await shareFile(data, safeName(f.name), f.mime); })] });
+  async function draw() {
+    const f = list[i], run = ++my; free(); s.name.textContent = title(f); s.zahl.textContent = list.length > 1 ? `${i + 1} von ${list.length}` : ''; s.box.replaceChildren(); const data = await blob(f.id); if (run !== my) return;
+    if (!data) return s.box.replaceChildren(h('p.blattleer', {}, 'Der Inhalt dieses Datenblatts fehlt auf diesem Gerät. Gleiche die Geräte ab.'));
+    const pdf = f.mime === 'application/pdf'; for (const b of [plus, minus]) b.hidden = pdf; if (pdf) cur = pdfPane(async () => data.slice(0)); else { url = URL.createObjectURL(new Blob([data], { type: f.mime })); cur = zoomBild(url, title(f), next); } s.box.replaceChildren(cur);
+  }
+  s.d.addEventListener('keydown', e => { if (e.key === 'ArrowRight') next(1); if (e.key === 'ArrowLeft') next(-1); }); draw();
 }
 /** Auswahl aus allen Datenblättern, z. B. während eines Auftrags. */
 export function sheetPicker(t = 'Datenblatt zeigen') {

@@ -5,6 +5,7 @@ import { btn, act, field, input, choice, select, toggle, empty, customerPicker, 
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
 import { sheetBtn, sheetPicker, showSheets } from './blatt.js';
+import { lastContact, contactWatcher, showKartei } from './besuch.js';
 import { orderHint } from './sync.js';
 import { Pdf, loadFonts, wrap } from './pdf.js';
 
@@ -66,7 +67,7 @@ export async function chooseDocCustomer(type) {
 }
 
 /* ---------- Formular ---------- */
-export const newDoc = (type, cid) => docForm(type, cid);
+export const newDoc = (type, cid, visitId) => docForm(type, cid, null, visitId);
 export const editDoc = id => S.documents.get(id)?.imported ? oldDoc(S.documents.get(id)) : docForm(null, null, id);
 /** Eingelesener Altbeleg: Das Original-PDF bleibt unverändert, deshalb nur ansehen, teilen oder löschen. */
 async function oldDoc(d) {
@@ -76,11 +77,13 @@ async function oldDoc(d) {
     h('section.panel', {}, h('h2', {}, 'Artikel'), t.lines.length ? t.lines.map(l => h('div.item', {}, h('span', {}, h('b', {}, `${l.qty} × ${l.name}`), h('small.muted', {}, [l.sku, l.extra, `je ${unit(l.unitPrice || 0)} €`].filter(Boolean).join(', '))), h('b', {}, money(l.net || 0) + ' €'))) : h('p.muted', {}, 'Keine Artikel erkannt.'), t.lines.length ? h('div.row.between', { style: { 'margin-top': '10px' } }, h('b', {}, 'Gesamt netto'), h('b', {}, money(t.net) + ' €')) : null),
     h('section.panel', {}, box), h('div.row', {}, btn('PDF teilen', 'share', () => shareDoc(d), 'primary'), btn('Beleg löschen', 'trash', async () => { if (await confirm(`${docTitle(d)} löschen?`, 'Der Beleg und sein PDF werden endgültig gelöscht. Der Kunde bleibt.', 'Löschen', true)) { await removeDoc(d); go('/kunde/' + d.customerId); } }, 'quiet danger')));
 }
-async function docForm(type, cid, id) {
+async function docForm(type, cid, id, visitId) {
   const old = id && S.documents.get(id); if (old) { cid = old.customerId; type = old.type; }
   const c = S.customers.get(cid); if (!c || (id && !old)) return h('div.panel.stack', {}, h('h1', {}, 'Diesen Beleg gibt es nicht mehr'), btn('Zur Übersicht', 'report', () => go('/belege')));
-  const key = 'draft:doc:' + (id || type + ':' + cid), saved = await local.get(key), ks = contactsOf(cid), k0 = ks[0];
+  const key = 'draft:doc:' + (id || type + ':' + cid), saved = await local.get(key), ks = contactsOf(cid), vd = visitId && (await local.drafts()).find(x => !x.doc && x.v?.id === visitId)?.v || S.visits.get(visitId), lc = lastContact(cid), k0 = vd?.contactName ? { name: vd.contactName, phone: vd.contactPhone, email: vd.contactEmail } : lc || ks[0];
   const d = saved?.d || (old ? structuredClone(old) : { id: uid(), type, customerId: cid, date: today(), no: type === 'auftrag' ? String(nextNo()) : '', custOrderNo: '', contactName: k0?.name || '', phone: k0?.phone || k0?.mobile || c.phone || '', email: k0?.email || c.email || '', ...addrOf(c), shipDay: '', shipNote: '', items: [], disc: '', delivery: 'auto', signature: '', inReport: 'besuch' });
+  if (visitId && vd) { d.visitId = visitId; d.inReport = vd.kind || 'besuch'; if (!saved && vd.date) d.date = vd.date; }
+  const zurueck = d.visitId && (await local.drafts()).some(x => !x.doc && !x.vid && x.v?.id === d.visitId) ? '/besuch/neu/' + cid : d.visitId && S.visits.has(d.visitId) && (visitId || S.visits.get(d.visitId).closed === false) ? '/besuch/' + d.visitId : '', watch = contactWatcher(cid, () => d.contactName);
   let dirty = !!saved, done = false;
   const persist = async () => { later.cancel(); if (dirty && !done) await local.set(key, { doc: true, cid, vid: id, type, d }); }, later = debounce(() => persist(), 350);
   const sigBox = h('div'), sum = h('div'), items = h('div.stack');
@@ -129,24 +132,23 @@ async function docForm(type, cid, id) {
     if (d.type === 'auftrag') { d.no = String(d.no).trim(); if (!/^\d+$/.test(d.no)) return 'Bitte eine Auftragsnummer eintragen.'; if (docs().some(x => x.id !== d.id && x.type === 'auftrag' && +x.no === +d.no)) return `Auftrag ${d.no} gibt es schon. Frei ist ${nextNo()}.`; }
   };
   const save = async share => {
-    const p = problem(); if (p) return toast(p);
+    await watch.flush(); const p = problem(); if (p) return toast(p);
     await storeDoc(d); done = true; later.cancel(); await local.del(key);
-    toast(`${docTitle(d)} gespeichert`); if (old) render(); else location.replace('#/beleg/' + d.id);
-    if (share) await shareDoc(S.documents.get(d.id));
+    toast(`${docTitle(d)} gespeichert`); if (share) await shareDoc(S.documents.get(d.id)); if (zurueck) location.replace('#' + zurueck); else if (old) render(); else location.replace('#/beleg/' + d.id);
   };
   const preview = async () => { const p = problem(); if (p) return toast(p); const data = await docPdf(d), box = h('div.viewer'); setTimeout(() => viewPdf(data, box).catch(() => { box.textContent = 'Die Vorschau klappt auf diesem Gerät nicht.'; }), 40); await dialog(docTitle(d), box, [], 'large'); };
-  const discard = async () => { if (dirty && !await confirm('Änderungen verwerfen?', 'Alles, was du seit dem letzten Speichern eingetragen hast, geht verloren.', 'Verwerfen', true)) return; done = true; later.cancel(); await local.del(key); go(old ? '/kunde/' + cid : '/belege'); };
+  const discard = async () => { if (dirty && !await confirm('Änderungen verwerfen?', 'Alles, was du seit dem letzten Speichern eingetragen hast, geht verloren.', 'Verwerfen', true)) return; done = true; later.cancel(); await local.del(key); go(zurueck || (old ? '/kunde/' + cid : '/belege')); };
   const sec = (t, ...x) => h('section.panel.stack', {}, t && h('h2', {}, t), x);
-  return h('div.stack', {}, top(`${old ? docTitle(old) : 'Neu: ' + TYPES[d.type]}, ${c.name}`, '/kunde/' + cid),
+  return h('div.stack', {}, top(`${old ? docTitle(old) : 'Neu: ' + TYPES[d.type]}, ${c.name}`, zurueck || '/kunde/' + cid, btn('Kartei ansehen', 'people', () => showKartei(cid))), zurueck ? h('p.muted', {}, 'Gehört zum Besuchsbericht. Nach dem Speichern geht es dort weiter.') : null,
     !setting('company') ? h('p.hinweis', {}, 'Die Firmendaten und das Logo fehlen noch. Lies unter "Mehr", "Produkte" zuerst die Katalogdatei ein.') : null,
     sec('', h('div.grid2', {}, d.type === 'auftrag' ? inp(d, 'no', 'Auftragsnummer', { inputmode: 'numeric' }) : null, inp(d, 'date', 'Datum', { type: 'date' }), inp(d, 'custOrderNo', 'Kundenauftragsnummer')), d.type === 'auftrag' && !old ? await orderHint() : null),
     h('h2', {}, 'Artikel'), items, h('div.grid2', {}, btn('Artikel hinzufügen', 'plus', addItem, 'big'), btn('Datenblatt zeigen', 'eye', async () => { const f = await sheetPicker(); if (f) showSheets([f]); }, 'big')),
     sec('Summe', inp(d, 'disc', 'Rabatt auf die Gesamtsumme in %', { inputmode: 'decimal' }), h('div.field', {}, h('span.lab', {}, 'Lieferung'), choice('Lieferung', [['auto', `Automatisch (ab ${FREI_AB} € frei Haus)`], ['unfrei', 'Unfrei ab Werk'], ['frei', 'Frei Haus']], d.delivery, v => { d.delivery = v; ch(); })), sum),
-    sec('Ansprechpartner', ks.length > 1 ? select([['', 'Ansprechpartner wählen'], ...ks.map(k => [k.id, k.name])], ks.find(k => k.name === d.contactName)?.id || '', v => { const k = S.contacts.get(v); if (!k) return; d.contactName = k.name; d.phone = k.phone || k.mobile || c.phone || ''; d.email = k.email || c.email || ''; ch(); persist().then(() => render(true)); }, 'Ansprechpartner') : null, h('div.grid2', {}, inp(d, 'contactName', 'Z. Hd. von'), inp(d, 'phone', 'Telefon', { type: 'tel' }), inp(d, 'email', 'E-Mail', { type: 'email' }))),
+    sec('Ansprechpartner', ks.length > 1 ? select([['', 'Ansprechpartner wählen'], ...ks.map(k => [k.id, k.name])], ks.find(k => k.name === d.contactName)?.id || '', v => { const k = S.contacts.get(v); if (!k) return; d.contactName = k.name; d.phone = k.phone || k.mobile || c.phone || ''; d.email = k.email || c.email || ''; ch(); persist().then(() => render(true)); }, 'Ansprechpartner') : null, h('div.grid2', {}, inp(d, 'contactName', 'Z. Hd. von'), inp(d, 'phone', 'Telefon', { type: 'tel', onchange: e => watch.changed('phone', e.target.value) }), inp(d, 'email', 'E-Mail', { type: 'email', onchange: e => watch.changed('email', e.target.value) }))),
     h('details.panel', { open: !sameAddr(d.ship, d.bill) }, h('summary', {}, h('b', {}, 'Liefer- und Rechnungsadresse')), h('div.cols', { style: { 'margin-top': '14px' } }, h('div.stack', {}, h('h2', {}, 'Lieferadresse'), addrFields(d.ship)), h('div.stack', {}, h('h2', {}, 'Rechnungsadresse'), addrFields(d.bill))),
       h('div.stack', { style: { 'margin-top': '14px' } }, inp(d, 'shipDay', 'Versandtag'), inp(d, 'shipNote', 'Versandhinweis'))),
     sec('Unterschrift', sigBox),
-    sec('Tagesbericht', choice('Im Tagesbericht', [['besuch', 'Als Besuch'], ['telefon', 'Als Telefonat'], ['', 'Nicht aufnehmen']], d.inReport, v => { d.inReport = v; dirty = true; later(); })),
+    zurueck ? null : sec('Tagesbericht', choice('Im Tagesbericht', [['besuch', 'Als Besuch'], ['telefon', 'Als Telefonat'], ['', 'Nicht aufnehmen']], d.inReport, v => { d.inReport = v; dirty = true; later(); })),
     old ? h('div', {}, btn('Beleg löschen', 'trash', async () => { if (await confirm(`${docTitle(old)} löschen?`, 'Der Beleg und sein PDF werden endgültig gelöscht. Ein Besuchsbericht dazu bleibt bestehen.', 'Löschen', true)) { done = true; later.cancel(); await local.del(key); await removeDoc(old); go('/kunde/' + cid); } }, 'quiet danger')) : null,
     old ? h('div.row', {}, btn('Gespeichertes PDF teilen', 'share', () => shareDoc(S.documents.get(id)))) : null,
     h('div.savebar', {}, btn('Verwerfen', '', discard), btn('Ansehen', 'eye', preview), btn('Speichern', 'check', () => save(false)), btn('Speichern und teilen', 'share', () => save(true), 'primary')));
@@ -160,12 +162,16 @@ export async function shareDoc(d) {
 /** Speichert Beleg, PDF beim Kunden und den Eintrag für den Tagesbericht in einem Schritt. */
 export async function storeDoc(d) {
   const data = await docPdf(d), old = S.documents.get(d.id), fileId = uid(), list = [];
-  let visitId = old?.visitId && S.visits.has(old.visitId) ? old.visitId : '';
+  // Gehört der Beleg zu einem angefangenen Bericht, bekommen beide denselben Besuch
+  const entwurf = (await local.drafts()).filter(x => !x.doc && x.cid === d.customerId && x.v), dr = entwurf.find(x => x.v.id === d.visitId) || (!d.visitId && !old ? entwurf.find(x => x.v.date === d.date && !x.vid) : null);
+  let visitId = old?.visitId && S.visits.has(old.visitId) ? old.visitId : d.visitId || dr?.v.id || '';
   if (d.inReport) {
     // Alle Belege eines Tages landen im selben Besuch, damit der Kunde nur einmal im Tagesbericht steht.
-    const v = (visitId && S.visits.get(visitId)) || visitsOf(d.customerId).find(x => x.date === d.date && x.result !== 'nicht') || { id: uid(), customerId: d.customerId, date: d.date, time: d.date === today() ? nowTime() : '', kind: d.inReport, contactId: contactsOf(d.customerId).find(k => k.name === d.contactName)?.id || '', contactName: d.contactName, result: '', isNew: false, demo: false, items: [], orderNo: '', note: '', internalNote: '', hideNote: false };
+    const v = (visitId && S.visits.get(visitId)) || (!visitId && visitsOf(d.customerId).find(x => x.date === d.date && x.result !== 'nicht')) || { closed: false, id: visitId || uid(), customerId: d.customerId, date: d.date, time: d.date === today() ? nowTime() : '', kind: d.inReport, contactId: contactsOf(d.customerId).find(k => k.name === d.contactName)?.id || '', contactName: d.contactName, result: '', isNew: false, demo: false, items: [], orderNo: '', note: '', internalNote: '', hideNote: false };
     visitId = v.id;
-    list.push(['visits', { ...v, date: d.date, ...fromDocs(v, [...docs().filter(x => x.id !== d.id && x.visitId === v.id), d]) }]);
+    const neu = x => fromDocs(x, [...docs().filter(y => y.id !== d.id && y.visitId === v.id), d]);
+    list.push(['visits', { ...v, date: d.date, ...neu(v) }]);
+    if (dr) { const { key, ...x } = dr, n = neu(x.v), its = n.items ? [...n.items, ...x.v.items.filter(a => !x.v.fromDoc && !n.items.some(b => a.productId ? a.productId === b.productId : a.name === b.name))] : x.v.items; await local.set(key, { ...x, v: { ...x.v, ...n, items: its, ...(x.v.contactName || !d.contactName ? {} : { contactName: d.contactName, contactId: contactsOf(d.customerId).find(k => k.name === d.contactName)?.id || '', contactPhone: d.phone || '', contactEmail: d.email || '' }) } }); }
   }
   list.push(['files', { id: fileId, customerId: d.customerId, kind: d.type, date: d.date, orderNo: d.no || '', name: fileName(d), mime: 'application/pdf', size: data.length, thumb: '', docId: d.id }]);
   list.push(['documents', { ...d, fileId, visitId }]);

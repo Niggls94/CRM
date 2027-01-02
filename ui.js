@@ -19,7 +19,7 @@ export function dialog(title, body, actions = [], cls = '') {
     const close = v => { val = v; d.close(); };
     const b = typeof body === 'function' ? body(close) : body;
     add(d, [h('div.dhead', {}, h('h2', {}, title), h('button.iconbtn', { type: 'button', 'aria-label': 'Schließen', onclick: () => close() }, icon('x'))), h('div.dbody', {}, b),
-      actions.length && h('div.dfoot', {}, actions.map(([l, v, c]) => h('button.btn', { type: 'button', class: c || '', onclick: () => close(v) }, l)))]);
+      actions.length > 0 && h('div.dfoot', {}, actions.map(([l, v, c]) => h('button.btn', { type: 'button', class: c || '', onclick: () => close(v) }, l)))]);
     document.body.append(d); d.showModal();
   });
 }

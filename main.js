@@ -19,7 +19,7 @@ const routes = [
   [/^\/heute$/, V.home], [/^\/kunden$/, V.customers], [/^\/kunde\/neu(?:\/(\w+))?$/, w => V.editCustomer(null, w)], [/^\/kunde\/([\w-]+)$/, V.customer], [/^\/kunde\/([\w-]+)\/bearbeiten$/, V.editCustomer],
   [/^\/besuch$/, B.chooseCustomer], [/^\/besuch\/neu\/([\w-]+)$/, c => B.visitForm(c)], [/^\/besuch\/([\w-]+)$/, v => B.visitForm(null, v)],
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
-  [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
+  [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)(?:\/besuch\/([\w-]+))?$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
   [/^\/top$/, topView], [/^\/datenblaetter$/, sheetsView], [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
   [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
   [/^\/karte$/, () => T.mapPage()], [/^\/karte\/(kunde|setzen)\/([\w-]+)$/, T.mapPage], [/^\/ortung$/, T.geoSetup], [/^\/tour\/([\d-]{10})$/, T.tourPage], [/^\/kalender(?:\/(woche|monat)(?:\/([\d-]{10}))?)?$/, T.calendar], [/^\/hotelwoche\/([\d-]{10})$/, T.hotelWeek],
