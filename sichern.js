@@ -1,6 +1,6 @@
 /* Tag sichern mit einem Tipp (iPad, iPhone) und Wochensicherung am PC. Beides nutzt die verschlüsselten Dateien aus Abgleich und Sicherung. */
 import { h, icon, today, fmt, iso, addDays, toDate, daysBetween, plural, tick } from './util.js';
-import { S, local, onChange } from './db.js';
+import { S, DATA, local, onChange, deviceId } from './db.js';
 import { btn, dialog, progress, shareFile, toast } from './ui.js';
 import { go, render } from './main.js';
 import { top } from './views.js';
@@ -19,21 +19,28 @@ async function handOver(x) {
   await local.set('lastSyncOut', x.created); await local.set('lastSync', Date.now()); await local.set('lastDay', Date.now()); if (x.c === changes) await local.set('dirty', false); toast('Gesichert'); render(true); return true;
 }
 export async function saveDay(all = false) { if (!await local.get('devName') && !await askName()) return false; return handOver(await build(all)); }
-/** Grün: alles gesichert. Gelb: seit der letzten Sicherung hat sich etwas geändert. */
-async function state() {
-  const last = await local.get('lastDay') || await local.get('lastSyncOut'), dirty = await local.get('dirty'); if (!last) return { ok: false, text: 'Noch nie gesichert' }; if (!dirty) return { ok: true, text: 'Gesichert ' + when(last) };
-  const n = daysBetween(iso(new Date(last)), today()); return { ok: false, text: !n ? `Seit ${nowFmt(last)} hat sich etwas geändert` : n === 1 ? 'Seit gestern nicht gesichert' : `Seit ${n} Tagen nicht gesichert` };
+/** Was auf diesem Gerät seit der letzten Sicherung eingetragen, geändert oder gelöscht wurde. Eingelesenes von anderen Geräten zählt nicht, das ist dort schon gesichert. */
+function own(since) {
+  const me = deviceId(), m = new Map(), add = (k, t) => { if (t > since && !(m.get(k) <= t)) m.set(k, t); };
+  for (const s of DATA) for (const r of S[s].values()) if (r.dev === me && r.updatedAt > since && !r.pending) add(s === 'customers' ? r.id : r.customerId || s + r.id, r.updatedAt);
+  for (const p of S.purged.values()) if (p.at > since && (!p.dev || p.dev === me)) add('weg' + p.id, p.at);
+  return [...m.values()];
 }
-const nowFmt = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+/** Grün: alles gesichert. Blau: seit der letzten Sicherung kam heute etwas dazu. Gelb: Eingaben von früheren Tagen sind noch nicht gesichert. */
+async function state() {
+  const last = await local.get('lastSyncOut') || 0, l = own(last); if (!last) return { c: 'faellig', text: 'Noch nie gesichert' }; if (!l.length) return { c: 'gut', text: 'Gesichert ' + when(last) };
+  const n = daysBetween(iso(new Date(Math.min(...l))), today()), neu = plural(l.length, 'neue Eingabe', 'neue Eingaben');
+  return n < 1 ? { c: 'neu', text: 'Gesichert ' + when(last), sub: `Seitdem ${neu}. ${l.length === 1 ? 'Sie ist' : 'Sie sind'} auf diesem Gerät gespeichert.` } : { c: 'faellig', text: n === 1 ? 'Seit gestern nicht gesichert' : `Seit ${n} Tagen nicht gesichert`, sub: `${neu}, auf diesem Gerät gespeichert.` };
+}
 async function dayPanel() {
   const s = await state(), ps = Object.values(await peers()), at = Math.max(0, ...ps.map(p => p.at)), alt = at && Math.floor((Date.now() - at) / 864e5), dr = (await local.drafts()).length;
-  return h('section.panel.stack.tagsichern', { class: s.ok ? 'gut' : 'faellig' }, h('div.row.between', {}, h('span.sicherstand', {}, icon(s.ok ? 'check' : 'bell'), h('b', {}, s.text)), btn('Tag sichern', 'lock', () => saveDay(), s.ok ? 'big' : 'primary big')),
+  return h('section.panel.stack.tagsichern', { class: s.c }, h('div.row.between', {}, h('span.sicherstand', {}, icon(s.c === 'faellig' ? 'bell' : 'check'), h('span', {}, h('b', {}, s.text), s.sub ? h('small.muted', {}, s.sub) : null)), btn('Tag sichern', 'lock', () => saveDay(), s.c === 'gut' ? 'big' : 'primary big')),
     dr ? h('small.muted', {}, 'Angefangene Berichte und Belege kommen erst mit, wenn du sie speicherst.') : null,
     h('div.row', { style: { gap: 0 } }, ps.length ? btn(alt > 9 ? `Vom PC holen, zuletzt vor ${alt} Tagen` : 'Neuen Stand vom PC holen', 'file', () => go('/abgleich'), 'quiet') : null, btn('So geht es', 'eye', () => go('/sichern'), 'quiet')));
 }
 /** Abends, wenn alles abgeschlossen ist, einmal am Tag von selbst anbieten. Die Datei entsteht, während die Frage offen ist, dann genügt ein Tipp. */
 export async function offerDay() {
-  if (canDir() || !S.customers.size || !await local.get('devName') || !await local.get('dirty') || await local.get('tagAngebot') === today()) return; const t = today(), vs = [...S.visits.values()].filter(v => v.date === t);
+  if (canDir() || !S.customers.size || !await local.get('devName') || !own(await local.get('lastSyncOut') || 0).length || await local.get('tagAngebot') === today()) return; const t = today(), vs = [...S.visits.values()].filter(v => v.date === t);
   if (!vs.length || !(isLate() || stopsOf(tourOf(t)).some(s => s.c)) || (await openItems(t)).length || document.querySelector('dialog[open]') || !/^#?(\/heute)?$/.test(location.hash)) return;
   await local.set('tagAngebot', t); let x = null; const b = btn('Wird vorbereitet …', 'lock', async () => { if (!x) return; if (await handOver(x)) close(true); }, 'primary big wide'); b.disabled = true; let close;
   const shown = dialog('Geschafft für heute', c => { close = c; return h('div.stack', {}, h('p', {}, `${plural(vs.length, 'Besuch ist', 'Besuche sind')} abgeschlossen. Willst du deinen Tag jetzt sichern?`), b, btn('Später', 'x', () => c(false), 'quiet wide')); });

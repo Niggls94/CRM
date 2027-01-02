@@ -158,3 +158,4 @@ body.mitblatt main{margin-right:46vw}body.mitblatt .savebar{flex-wrap:wrap}
 .karteiseite{overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px;background:var(--grund);-webkit-overflow-scrolling:touch}.karteiseite>*{flex:none}.karteidoc{display:flex;flex-direction:column;gap:6px;background:var(--grund);padding:8px}.karteidoc .pdfpane{flex:1;min-height:0}.karteidoc>.muted{padding:0 12px}
 .item>.fertig,.item>.offen{flex:none}
 .tagsichern{border-left:6px solid var(--gruen)}.tagsichern.faellig{border-left-color:#e0a100}.sicherstand{display:flex;align-items:center;gap:10px;flex:1 1 210px}.sicherstand .ic{flex:none;width:1.7em;height:1.7em;color:var(--gelb)}.gut .sicherstand .ic{color:var(--gruen)}.schritte{margin:0;padding-left:1.3em;display:grid;gap:9px}
+.tagsichern.neu{border-left-color:var(--blau)}.neu .sicherstand .ic{color:var(--tb)}

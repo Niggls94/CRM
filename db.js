@@ -114,7 +114,7 @@ export const put = async (store, rec) => (await putAll([[store, rec]]))[0];
 /** Löscht endgültig. Zurück bleibt nur die Kennung, damit Gelöschtes nicht aus Sicherung oder Abgleich zurückkehrt. */
 export async function purge(list) {
   if (!list.length) return;
-  const at = Date.now(), tomb = list.map(([s, id, into]) => ({ id, store: s, at, ...(into ? { into } : {}) }));
+  const at = Date.now(), tomb = list.map(([s, id, into]) => ({ id, store: s, at, dev, ...(into ? { into } : {}) }));
   await tx([...new Set([...list.map(l => l[0]), 'purged', 'blobs'])], 'readwrite', t => {
     for (const [s, id] of list) { t.objectStore(s).delete(id); if (s === 'files') t.objectStore('blobs').delete(id); }
     for (const x of tomb) t.objectStore('purged').put(x);
