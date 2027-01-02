@@ -159,3 +159,11 @@ body.mitblatt main{margin-right:46vw}body.mitblatt .savebar{flex-wrap:wrap}
 .item>.fertig,.item>.offen{flex:none}
 .tagsichern{border-left:6px solid var(--gruen)}.tagsichern.faellig{border-left-color:#e0a100}.sicherstand{display:flex;align-items:center;gap:10px;flex:1 1 210px}.sicherstand .ic{flex:none;width:1.7em;height:1.7em;color:var(--gelb)}.gut .sicherstand .ic{color:var(--gruen)}.schritte{margin:0;padding-left:1.3em;display:grid;gap:9px}
 .tagsichern.neu{border-left-color:var(--blau)}.neu .sicherstand .ic{color:var(--tb)}
+/* Zusammenlegen */
+.aktiv{display:table;margin:3px 0 1px;padding:2px 10px;border-radius:20px;background:var(--blau);color:#fff;font-size:.8rem;font-weight:600;line-height:1.4}
+.dazu{display:inline-block;padding:0 8px;border-radius:20px;background:#1f7a3d;color:#fff;font-size:.76rem;font-weight:600;line-height:1.6;white-space:nowrap}
+.item.offenkunde,.item.rueck{border:1px solid var(--rand);border-left:6px solid var(--blau);border-radius:8px;padding:10px 14px;background:var(--hell)}.item.rueck{background:var(--karte)}
+.line small{display:block}.line.gesperrt{background:var(--hell);cursor:default}.haken{flex:none;width:28px;height:28px;border:2px solid var(--grau);border-radius:50%;display:grid;place-items:center}.haken .ic{width:18px;height:18px;visibility:hidden}
+.wahl[aria-pressed=true]{background:var(--hell);box-shadow:inset 0 0 0 2px var(--blau)}.wahl[aria-pressed=true] .haken{background:var(--blau);border-color:var(--blau);color:#fff}.wahl[aria-pressed=true] .haken .ic{visibility:visible}
+.bleibt{border:1px solid var(--rand);border-radius:10px;overflow:hidden}.ergebniskartei{border-top:1px solid var(--trenn);padding-top:12px}.ergebniskartei h3{margin:0;font-size:1.05rem}.ergebniskartei p{margin:2px 0;overflow-wrap:anywhere}.dfoot .btn:disabled{opacity:.5}
+.ergebniskartei .facts:empty{display:none}.ergebniskartei .facts{margin:0}

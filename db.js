@@ -129,7 +129,7 @@ export async function purgeCustomer(id) {
   const l = [['customers', id]];
   for (const s in byCust) for (const x of byCust[s].get(id) || []) l.push([s, x]);
   for (const s of ['appointments']) for (const r of S[s].values()) if (r.customerId === id) l.push([s, r.id]);
-  for (const d of await local.drafts()) if (d.cid === id) await local.del(d.key);
+  for (const d of await local.drafts()) if (d.cid === id) await local.del(d.key); await local.del('undo:' + id);
   const ap = new Set(l.filter(x => x[0] === 'appointments').map(x => x[1])), tr = [...S.tours.values()].filter(t => t.stops?.some(s => s.c === id || ap.has(s.a)));
   if (tr.length) await putAll(tr.map(t => ['tours', { id: t.id, stops: t.stops.filter(s => s.c !== id && !ap.has(s.a)) }]));
   await purge(l);

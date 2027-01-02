@@ -6,7 +6,7 @@ import { btn, field, input, choice, toggle, dialog, confirm, toast, pick, progre
 import { go, render } from './main.js';
 import { top } from './views.js';
 import { dec, money, totals, nextNo, docsOf } from './orders.js';
-import { mergeHistory } from './historie.js';
+import { findDups } from './merge.js';
 
 export const clean = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 export const MAIL = /[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/u;
@@ -14,7 +14,7 @@ const DUMMY = /^(angebot|bitte mit bildern|angebot,? bitte mit bildern|wie liefe
 const phoneOk = s => { s = clean(s).replace(/^(tel(efon)?|mobil|handy)[.:\s]*/i, ''); return /^49\d{8,}$/.test(s) ? '+' + s : s; };
 /** "Frau Meier" und "Birgit Meier" sind beim selben Kunden dieselbe Person. */
 export const samePerson = (a, b) => { a = person(a); b = person(b); if (!a || !b) return false; const [x, y] = a.length < b.length ? [a, b] : [b, a]; return a === b || (!x.includes(' ') && y.split(' ').at(-1) === x); };
-const person = s => norm(s).replace(/^(herrn?|frau|hr|fr)\s+/, '').trim();
+export const person = s => norm(s).replace(/^(herrn?|frau|hr|fr)\s+/, '').trim();
 
 /* ---------- PDF lesen ---------- */
 let worker;
@@ -275,53 +275,4 @@ export async function oldOrders() {
   }
 }
 
-/* ---------- Doppelte Kunden ---------- */
-const pairId = (a, b) => 'nodup:' + [a, b].sort().join('|');
-export function findDups() {
-  const all = [...S.customers.values()], m = new Map(), out = new Map(), add = (k, c) => { if (k) m.has(k) ? m.get(k).push(c) : m.set(k, [c]); }, WHY = { a: 'gleicher Name', n: 'gleiche Kundennummer', s: 'gleiche Anschrift', t: 'gleiche Telefonnummer' };
-  for (const c of all) { const nk = nameKey(c.name); if (nk) add('a' + nk, c); if (c.number) add('n' + String(c.number).trim().toLowerCase(), c); if (c.street && c.zip) add('s' + streetKey(c.street) + c.zip, c); if (phoneKey(c.phone)) add('t' + phoneKey(c.phone), c); }
-  for (const [k, l] of m) if (l.length > 1 && l.length < 13) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
-    const [a, b] = [l[i], l[j]], id = pairId(a.id, b.id); if (k[0] === 'a' && a.zip && b.zip && a.zip !== b.zip && norm(a.city) !== norm(b.city)) continue; if (S.settings.get(id)?.value) continue;
-    const p = out.get(id); if (p) p.why.push(WHY[k[0]]); else out.set(id, { id, a, b, why: [WHY[k[0]]] });
-  }
-  return [...out.values()].sort((x, y) => y.why.length - x.why.length || cmp(x.a.name, y.a.name));
-}
-const weight = c => visitsOf(c.id).length * 3 + docsOf(c.id).length * 2 + contactsOf(c.id).length + ['number', 'street', 'zip', 'phone', 'email', 'territoryId', 'klass'].filter(k => c[k]).length;
-/** Legt zwei Kunden zusammen. Nichts geht verloren: Abweichende Angaben wandern in die Notizen. */
-export async function mergeCustomers(keepId, dropId) {
-  const a = S.customers.get(keepId), b = S.customers.get(dropId); if (!a || !b || a === b) throw new Error('Diese Kunden gibt es so nicht mehr.');
-  if ((await local.drafts()).some(d => d.cid === dropId)) throw new Error(`Bei "${b.name}" ist noch ein angefangener Bericht oder Beleg offen. Bitte zuerst fertigstellen oder verwerfen.`);
-  const up = { ...a }, rest = [], N = { name: 'Firma', name2: 'Zusatz', number: 'Kundennummer', formerAD: 'Ehemaliger AD', klass: 'Klasse', visitHint: 'Besuchshinweis' }, adrKey = c => streetKey(c.street || '') + (c.zip || '') + norm(c.city), sig = c => [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), shipSig = c => [c.shipName, c.shipStreet, c.shipZip, c.shipCity].filter(Boolean).join(' ');
-  if (!a.street && !a.zip && !a.city) Object.assign(up, { street: b.street, zip: b.zip, city: b.city, geo: b.geo }); else if (sig(b) && adrKey(a) !== adrKey(b)) { if ((!a.street || !a.zip) && (!a.zip || !b.zip || a.zip === b.zip)) { up.street ||= b.street; up.zip ||= b.zip; up.city ||= b.city; } if (adrKey(up) !== adrKey(b)) rest.push('Adresse: ' + sig(b)); }
-  if (!shipSig(a)) Object.assign(up, { shipName: b.shipName || '', shipStreet: b.shipStreet || '', shipZip: b.shipZip || '', shipCity: b.shipCity || '' }); else if (shipSig(b) && norm(shipSig(a)) !== norm(shipSig(b))) rest.push('Lieferadresse: ' + shipSig(b));
-  for (const k in N) if (b[k]) { if (!a[k]) up[k] = b[k]; else if (norm(a[k]) !== norm(b[k])) rest.push(`${N[k]}: ${b[k]}`); }
-  if (b.territoryId && a.terrAuto && !b.terrAuto) { up.territoryId = b.territoryId; up.terrAuto = false; } else if (!a.territoryId && b.terrAuto) up.terrAuto = true;
-  for (const k of ['territoryId', 'rhythmWeeks', 'visitMode']) up[k] ||= b[k] || ''; if ((b.lastVisitImport || '') > (a.lastVisitImport || '')) up.lastVisitImport = b.lastVisitImport; if (!b.inactive) up.inactive = false;
-  for (const [k, m, key] of [['phone', 'phoneMore', s => s.replace(/\D/g, '').replace(/^(0049|49)?0?/, '') || s], ['email', 'emailMore', s => s.toLowerCase()]]) { const l = []; for (const v of [a[k], a[m], b[k], b[m]].flatMap(x => String(x || '').split(/[,;]/)).map(x => x.trim())) if (v && !l.some(x => key(x) === key(v))) l.push(v); up[k] = l[0] || ''; up[m] = l.slice(1).join(', '); }
-  if ((b.lastAct || '') > (a.lastAct || '')) up.lastAct = b.lastAct; if (b.history?.length) up.history = mergeHistory(b.history, a.history);
-  up.notes = [a.notes, b.notes && !String(a.notes || '').includes(b.notes) ? b.notes : '', rest.length ? `Aus zusammengelegtem Eintrag:\n${rest.join('\n')}` : ''].filter(Boolean).join('\n');
-  const list = [['customers', up]], ks = contactsOf(keepId), gone = [['customers', dropId, keepId]], map = new Map();
-  contactsOf(dropId).forEach((k, i) => { const x = ks.find(y => person(y.name) === person(k.name) && person(k.name)); if (x) { const u = { ...x }; for (const f of ['role', 'phone', 'mobile', 'email', 'note']) if (k[f]) { if (!u[f]) u[f] = k[f]; else if (norm(u[f]) !== norm(k[f])) u.note = [u.note, k[f]].filter(Boolean).join('\n'); } list.push(['contacts', u]); map.set(k.id, x.id); gone.push(['contacts', k.id, x.id]); } else list.push(['contacts', { ...k, customerId: keepId, order: ks.length + i }]); });
-  // Derselbe Altbeleg auf zwei Geräten eingelesen: nur einmal behalten
-  const hs = new Set(docsOf(keepId).map(d => d.hash).filter(Boolean)); for (const d of docsOf(dropId)) if (d.hash && hs.has(d.hash)) { gone.push(['documents', d.id]); if (S.files.has(d.fileId)) gone.push(['files', d.fileId]); }
-  const weg = new Set(gone.map(g => g[1]));
-  for (const s of ['visits', 'followups', 'files', 'documents', 'appointments']) for (const r of S[s].values()) if (r.customerId === dropId && !weg.has(r.id)) list.push([s, { ...r, customerId: keepId, ...(map.has(r.contactId) ? { contactId: map.get(r.contactId) } : {}) }]);
-  for (const t of S.tours.values()) if (t.stops?.some(s => s.c === dropId)) { const has = t.stops.some(s => s.c === keepId); list.push(['tours', { ...t, stops: has ? t.stops.filter(s => s.c !== dropId) : t.stops.map(s => s.c === dropId ? { ...s, c: keepId } : s) }]); }
-  await putAll(list); await purge(gone); return S.customers.get(keepId);
-}
-const line = c => h('span', {}, h('b', {}, c.name), h('small.muted', {}, [c.name2, c.street, [c.zip, c.city].filter(Boolean).join(' '), c.phone].filter(Boolean).join(', ')), h('small.muted', {}, [plural(visitsOf(c.id).length, 'Besuch', 'Besuche'), plural(docsOf(c.id).length, 'Beleg', 'Belege'), plural(contactsOf(c.id).length, 'Ansprechpartner', 'Ansprechpartner')].join(', ')));
-export async function mergeDialog(a, b) {
-  if (weight(b) > weight(a)) [a, b] = [b, a]; let keep = a.id;
-  const ok = await dialog('Kunden zusammenlegen', h('div.stack', {}, h('p', {}, 'Welcher Eintrag soll bleiben? Seine Angaben haben Vorrang.'), choice('Welcher bleibt?', [[a.id, [a.name, a.city].filter(Boolean).join(', ') + (a.name === b.name && a.city === b.city ? ' (1)' : '')], [b.id, [b.name, b.city].filter(Boolean).join(', ') + (a.name === b.name && a.city === b.city ? ' (2)' : '')]], keep, v => { keep = v; }), h('div.item', {}, line(a)), h('div.item', {}, line(b)), h('p.muted', {}, 'Besuche, Belege, Dateien, Termine und Ansprechpartner kommen in eine Akte. Abweichende Angaben stehen danach in den Notizen. Das Zusammenlegen lässt sich nicht rückgängig machen.')), [['Abbrechen', false], ['Zusammenlegen', true, 'primary']]);
-  if (!ok) return null; const r = await mergeCustomers(keep, keep === a.id ? b.id : a.id); toast('Kunden zusammengelegt'); return r;
-}
-export async function mergeWith(c) { const o = await dialog('Mit welchem Kunden zusammenlegen?', close => customerPicker(close, { focus: true })); if (!o) return; if (o.id === c.id) return toast('Das ist derselbe Kunde.'); const r = await mergeDialog(c, o); if (r) { go('/kunde/' + r.id); render(true); } }
-export async function duplicates() {
-  const l = findDups(), box = h('div.stack'), sure = p => nameKey(p.a.name) === nameKey(p.b.name) && p.a.zip && p.a.zip === p.b.zip && streetKey(p.a.street || '') === streetKey(p.b.street || '') && norm(p.a.name2) === norm(p.b.name2) && (!p.a.number || !p.b.number || p.a.number === p.b.number), ns = l.filter(sure).length;
-  const all = async () => {
-    if (!await confirm('Alle gleichen Kunden zusammenlegen?', `${plural(ns, 'Paar stimmt', 'Paare stimmen')} in Firma, Zusatz und Anschrift überein. Es bleibt jeweils der Eintrag mit mehr Verlauf. Das lässt sich nicht rückgängig machen.`, 'Zusammenlegen')) return;
-    const p = progress('Kunden werden zusammengelegt'); let n = 0, open = 0; try { for (const x of l.filter(sure)) { const a = S.customers.get(x.a.id), b = S.customers.get(x.b.id); if (a && b) { const k = weight(b) > weight(a) ? b : a; try { await mergeCustomers(k.id, k === a ? b.id : a.id); n++; } catch { open++; } } p.set((n + open) / ns); await tick(); } } finally { p.done(); } toast(`${plural(n, 'Paar', 'Paare')} zusammengelegt${open ? `, ${open} mit offenem Entwurf ausgelassen` : ''}`); render(true);
-  };
-  progressive(box, l, p => h('section.panel.stack', {}, h('p.muted', {}, [...new Set(p.why)].join(', ')), [p.a, p.b].map(c => h('a.item', { href: '#/kunde/' + c.id }, line(c))), h('div.row', {}, btn('Zusammenlegen', 'check', async () => { if (await mergeDialog(p.a, p.b)) render(true); }, 'primary'), btn('Sind verschiedene Kunden', 'x', async () => { await put('settings', { id: p.id, value: true }); render(true); }))), 25);
-  return h('div.stack', {}, top('Doppelte Kunden', '/mehr'), h('p', {}, l.length ? `${plural(l.length, 'mögliches Paar', 'mögliche Paare')} gefunden. Es wird nur zusammengelegt, was du bestätigst.` : ''), ns > 1 ? h('div', {}, btn(`${ns} Paare mit gleicher Firma und Anschrift zusammenlegen`, 'check', all)) : null, l.length ? box : empty('Keine doppelten Kunden gefunden.'));
-}
+export { findDups, mergeCustomers, mergeWith, duplicates } from './merge.js';

@@ -12,9 +12,10 @@ export function cleanStreet(s) {
   const c = seg.map(x => { const m = x.match(MITNR)?.[1]; return { nr: m && !/\d[\d\s\/-]{5,}/.test(m) ? m.trim() : '', w: WORT.test(m || x), x }; });
   return c.find(a => a.nr && a.w)?.nr || c.find(a => a.w && !/\d/.test(a.x))?.x || c.find(a => a.nr && !/\b(tel|fax|haus|station|raum|zimmer|etage|tor|halle|geb)/i.test(a.nr))?.nr || '';
 }
+const LAND = /(?<=\p{L})[\s,\-(]+(schweiz|suisse|switzerland|(ö|oe)sterreich|austria|liechtenstein|luxemburg|luxembourg)\)?$/iu;
 /** Genau dieser Text wird an den Kartendienst gesendet. */
 export const geoText = o => {
-  const zip = String(o.zip || '').match(/\d{4,5}/)?.[0] || '', city = String(o.city || '').replace(/[^\p{L}\s.\-()\/]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const zip = String(o.zip || '').match(/\d{4,5}/)?.[0] || ''; let city = String(o.city || '').replace(/[^\p{L}\s.\-()\/]/gu, ' ').replace(/\s+/g, ' ').trim(); if (zip.length === 4) city = city.replace(LAND, '');
   return zip || city ? [cleanStreet(o.name ? String(o.street || '').replace(o.name, ',') : o.street), [zip, city].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
 };
 export const geoOf = o => o?.geo?.lat != null && o.geo.key === geoText(o) ? o.geo : null;

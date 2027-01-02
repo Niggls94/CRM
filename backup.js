@@ -82,7 +82,7 @@ export async function restore(file, pw, progress = () => { }) {
     const pu = t.objectStore('purged'); pu.clear(); for (const x of purged.values()) pu.put(x);
     const bl = t.objectStore('blobs'), rq = bl.getAllKeys(); rq.onsuccess = () => { for (const k of rq.result) if (!keep.has(k)) bl.delete(k); };
     t.objectStore('local').delete(IDBKeyRange.bound('draft:', 'draft:\uffff'));
-    t.objectStore('local').put({ id: 'dirty', v: false });
+    t.objectStore('local').delete(IDBKeyRange.bound('undo:', 'undo:\uffff')); t.objectStore('local').put({ id: 'dirty', v: false });
   });
   if (!await local.get('backupKey')) await setPassword(pw, meta.salt, meta.iter);
   reloadOthers();

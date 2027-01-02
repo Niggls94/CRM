@@ -6,6 +6,7 @@ import { readTable } from './xlsx.js';
 import { go, render } from './main.js';
 import { top } from './views.js';
 import { samePerson } from './oldorders.js';
+import { landOf } from './plz.js';
 import { parseHistory, mergeHistory } from './historie.js';
 
 const FIELDS = [['name', 'Firma', /^(firma|firmenname|kunde|kundenname|kundenname 1|name|unternehmen|einrichtung|name 1)$/], ['nameB', 'Firma, zweiter Teil', /^(kundenname 2|firmenname 2)$/], ['name2', 'Zusatz', /^(zusatz|firma 2|name 2|abteilung|namenszusatz|kundenname zusatz|kundenzusatz|kundenname 3|name 3)$/], ['number', 'Kundennummer', /^(kunden ?(nr|nummer|no)|kdnr|kd nr|kundennr|debitor.*|nummer|nr)$/],
@@ -44,7 +45,7 @@ const join = (a, b) => [a, b].filter(Boolean).join('\n');
 
 /** Wandelt Tabellenzeilen in Kunden um. Zeilen mit demselben Kunden werden zu einem mit mehreren Ansprechpartnern. */
 export function buildRows(rows, head, map) {
-  const out = [], idx = new Map(), nums = new Map(), warn = []; let skipped = 0, zero = 0, fixed = 0, firm = 0;
+  const out = [], idx = new Map(), nums = new Map(), warn = []; let skipped = 0, zero = 0, abroad = 0, fixed = 0, firm = 0;
   rows.slice(head + 1).forEach((r, ri) => {
     const o = {}, line = head + ri + 2, ph = [], em = [], fax = [], mob = [], cn = [], W = t => warn.push(`Zeile ${line}: ${t}`), note = t => { o.notes = join(o.notes, t); };
     const cells = []; map.forEach((k, c) => { const v = String(r[c] ?? '').trim(); if (k && v) cells.push([k, v, rows[head][c] || 'Spalte ' + (c + 1)]); });
@@ -61,7 +62,7 @@ export function buildRows(rows, head, map) {
     if (o.zipcity) { const [z, c] = plzOrt(o.zipcity); o.zip ||= z; o.city ||= c; }
     if (o.shipZipcity) { const [z, c] = plzOrt(o.shipZipcity); o.shipZip ||= z; o.shipCity ||= c; }
     if (o.city2) { if (!o.city) o.city = o.city2; else if (norm(o.city2).startsWith(norm(o.city) + ' ')) o.city = o.city2; else if (!(' ' + norm(o.city) + ' ').includes(' ' + norm(o.city2) + ' ')) note('Ort 2: ' + o.city2); }
-    for (const k of ['zip', 'shipZip']) if (o[k]) { o[k] = o[k].replace(/^D[- ]/i, '').replace(/\s/g, ''); if (/^\d{4}$/.test(o[k])) { zero++; o[k] = '0' + o[k]; } }
+    for (const k of ['zip', 'shipZip']) if (o[k]) { o[k] = o[k].replace(/^D[- ]/i, '').replace(/\s/g, ''); if (/^\d{4}$/.test(o[k])) { if (landOf(o.city || o.shipCity, ph)) abroad++; else { zero++; o[k] = '0' + o[k]; } } }
     if (o.house) o.street = [o.street, o.house].filter(Boolean).join(' ');
     const sameShip = (!o.shipStreet || streetKey(o.shipStreet) === streetKey(o.street)) && (!o.shipZip || o.shipZip === o.zip) && (o.shipStreet || !o.shipCity || norm(o.shipCity) === norm(o.city)) && (!o.shipName || nameKey(o.shipName) === nameKey(o.name)); if (sameShip) for (const k of ['shipName', 'shipStreet', 'shipZip', 'shipCity']) o[k] = '';
     const kl = o.klass?.toUpperCase().match(/^[ABC]$/)?.[0] || ''; if (o.klass && !kl) { W(`Klasse "${o.klass}" ist nicht A, B oder C, steht jetzt in den Notizen`); note('Klasse: ' + o.klass); }
@@ -87,6 +88,7 @@ export function buildRows(rows, head, map) {
     const e = { c, phones, emails: em, history: hist.list, contacts, terr: o.territory || '', lines: [line] }; idx.set(key, e); if (c.number && !bn) nums.set(lower(c.number), e); out.push(e);
   });
   if (zero) warn.unshift(`${plural(zero, 'vierstellige PLZ', 'vierstellige PLZ')} um die führende 0 ergänzt (Excel lässt sie weg)`);
+  if (abroad) warn.unshift(`${plural(abroad, 'Adresse', 'Adressen')} aus der Schweiz oder Österreich erkannt, die PLZ bleibt vierstellig`);
   if (fixed) warn.unshift(`${plural(fixed, 'Telefonnummer', 'Telefonnummern')} um die führende 0 ergänzt (Excel lässt sie weg)`);
   if (firm) warn.unshift(`Bei ${plural(firm, 'Ansprechpartner', 'Ansprechpartnern')} stand nur der Firmenname, das wurde weggelassen`);
   for (const e of out) { e.c.phone = e.phones[0] || ''; e.c.phoneMore = e.phones.slice(1).join(', '); e.c.email = e.emails[0] || ''; e.c.emailMore = e.emails.slice(1).join(', '); e.c.history = e.history; }
@@ -94,7 +96,8 @@ export function buildRows(rows, head, map) {
 }
 
 /* ---------- Mit der Kartei zusammenführen ---------- */
-const adrText = (s, z, c) => [s, [z, c].filter(Boolean).join(' ')].filter(Boolean).join(', '), adrKey = (s, z, c) => streetKey(s || '') + '|' + (z || norm(c));
+const zk = z => String(z || '').replace(/^0(?=\d{4}$)/, ''); // 08590 und 8590 gelten beim Vergleichen als gleich
+const adrText = (s, z, c) => [s, [z, c].filter(Boolean).join(' ')].filter(Boolean).join(', '), adrKey = (s, z, c) => streetKey(s || '') + '|' + (zk(z) || norm(c));
 /** Ergänzt einen vorhandenen Kunden. Vorhandenes bleibt stehen, Abweichendes geht in die Notizen. added nennt, was dazukommt. */
 export function mergeInto(old, ks, e, territoryId = '') {
   const up = { ...old }, c = e.c, added = [], rest = [], A = t => { if (!added.includes(t)) added.push(t); };
@@ -102,8 +105,8 @@ export function mergeInto(old, ks, e, territoryId = '') {
   if (on !== nn) { if (nn === both || (nn.startsWith(both) && old.name2)) { up.name = c.name; up.name2 = ''; A('voller Name'); } else if (on && nn.startsWith(on)) { up.name = c.name; A('voller Name'); } else if (!on.startsWith(nn)) rest.push('Name laut Liste: ' + c.name); }
   for (const [k, l] of [['number', 'Kundennummer'], ['name2', 'Zusatz'], ['klass', 'Klasse'], ['formerAD', 'ehemaliger AD'], ['rhythmWeeks', 'Rhythmus'], ['visitMode', 'Besuchsart'], ['visitHint', 'Besuchshinweis']]) if (c[k]) { if (!up[k]) { if (k === 'name2' && nameKey(up.name).includes(nameKey(c.name2))) continue; up[k] = c[k]; A(l); } else if (norm(up[k]) !== norm(c[k]) && ['number', 'name2', 'formerAD', 'visitHint'].includes(k)) rest.push(`${l} laut Liste: ${c[k]}`); }
   const ownShip = [old.shipStreet, old.shipZip, old.shipCity], own = adrKey(old.street, old.zip, old.city), eq = (s, z, x) => adrKey(s, z, x) === own || (old.shipStreet && adrKey(s, z, x) === adrKey(...ownShip));
-  if (!old.street && (!old.zip || !c.zip || old.zip === c.zip)) { for (const k of ['street', 'zip', 'city']) if (c[k] && !up[k]) { up[k] = c[k]; A('Adresse'); } }
-  else if (c.street && streetKey(c.street) === streetKey(old.street) && (!old.zip || !old.city) && (!old.zip || !c.zip || old.zip === c.zip)) { for (const k of ['zip', 'city']) if (c[k] && !up[k]) { up[k] = c[k]; A('Adresse'); } }
+  if (!old.street && (!old.zip || !c.zip || zk(old.zip) === zk(c.zip))) { for (const k of ['street', 'zip', 'city']) if (c[k] && !up[k]) { up[k] = c[k]; A('Adresse'); } }
+  else if (c.street && streetKey(c.street) === streetKey(old.street) && (!old.zip || !old.city) && (!old.zip || !c.zip || zk(old.zip) === zk(c.zip))) { for (const k of ['zip', 'city']) if (c[k] && !up[k]) { up[k] = c[k]; A('Adresse'); } }
   else if ((c.street || c.zip) && !eq(c.street, c.zip, c.city)) rest.push('Adresse laut Liste: ' + adrText(c.street, c.zip, c.city));
   if (c.shipStreet || c.shipCity || c.shipZip) { if (!old.shipStreet && !old.shipCity && !old.shipZip) { if (adrKey(c.shipStreet, c.shipZip, c.shipCity) !== adrKey(up.street, up.zip, up.city)) { for (const k of ['shipName', 'shipStreet', 'shipZip', 'shipCity']) up[k] = c[k] || ''; A('Lieferadresse'); } } else if (!eq(c.shipStreet, c.shipZip, c.shipCity)) rest.push('Lieferadresse laut Liste: ' + adrText(c.shipStreet, c.shipZip, c.shipCity)); }
   const contacts = [], all = [...ks]; for (const k of e.contacts) { const x = all.find(y => samePerson(y.name, k.name)); if (!x) { contacts.push(k); all.push(k); A('Ansprechpartner'); continue; } const u = { ...x }; let ch = false; for (const f of ['role', 'phone', 'mobile', 'email']) if (k[f]) { if (!u[f]) { u[f] = k[f]; ch = true; } else if (f === 'phone' || f === 'mobile' ? pKey(u[f]) !== pKey(k[f]) && !e.phones.includes(k[f]) : f === 'email' && lower(u[f]) !== lower(k[f])) (f === 'email' ? (e.xMail ??= []) : (e.xPhone ??= [])).push(k[f]); } if (ch && x.id) { contacts.push(u); all[all.indexOf(x)] = u; A('Angaben zum Ansprechpartner'); } }
@@ -142,8 +145,8 @@ const alike = (a, b) => { const x = nameKey(a.name), y = nameKey(b.name); if (x 
 /** Sucht zu jedem Kunden der Liste den passenden in der Kartei: über Kundennummer, Anschrift (auch Lieferadresse), Name mit PLZ und Telefonnummer. */
 function matcher(list) {
   const m = new Map(), put = (k, c) => { if (!k) return; const l = m.get(k); if (!l) m.set(k, [c]); else if (!l.includes(c)) l.push(c); };
-  const adr = (s, z, c) => s && /\d/.test(s) ? [z && 's' + streetKey(s) + '|' + z, c && 'c' + streetKey(s) + '|' + norm(c).split(' ')[0]].filter(Boolean) : [];
-  const keys = (c, tel) => ({ num: c.number ? ['n' + lower(String(c.number))] : [], adr: [...adr(c.street, c.zip, c.city), ...adr(c.shipStreet, c.shipZip, c.shipCity)], name: nameKey(c.name) && c.zip ? ['a' + nameKey(c.name) + c.zip, c.name2 && 'a' + nameKey(c.name + c.name2) + c.zip].filter(Boolean) : [], tel: tel.map(phoneKey).filter(Boolean).map(p => 't' + p) });
+  const adr = (s, z, c) => s && /\d/.test(s) ? [z && 's' + streetKey(s) + '|' + zk(z), c && 'c' + streetKey(s) + '|' + norm(c).split(' ')[0]].filter(Boolean) : [];
+  const keys = (c, tel) => ({ num: c.number ? ['n' + lower(String(c.number))] : [], adr: [...adr(c.street, c.zip, c.city), ...adr(c.shipStreet, c.shipZip, c.shipCity)], name: nameKey(c.name) && c.zip ? ['a' + nameKey(c.name) + zk(c.zip), c.name2 && 'a' + nameKey(c.name + c.name2) + zk(c.zip)].filter(Boolean) : [], tel: tel.map(phoneKey).filter(Boolean).map(p => 't' + p) });
   const telOf = c => [c.phone, ...listOf(c.phoneMore), ...(c.id ? contactsOf(c.id).flatMap(k => [k.phone, k.mobile]) : [])].filter(Boolean), add = c => { for (const l of Object.values(keys(c, telOf(c)))) for (const k of l) put(k, c); }; for (const c of list) add(c);
   const P = { num: 100, name: 55, adr: 50, tel: 20 }, WHY = { num: 'gleiche Kundennummer', adr: 'gleiche Adresse', name: 'gleicher Name und gleiche PLZ', tel: 'gleiche Telefonnummer' };
   return { add, find(c) {
@@ -184,15 +187,15 @@ export async function importView() {
     const row = e => { const d = e.dup.c, neu = h('p.muted'), show = () => { const m = e.act === 'merge' && mergeInto(d, contactsOf(d.id), e); neu.textContent = m ? m.added.length ? 'Kommt dazu: ' + m.added.join(', ') : 'Es ist schon alles eingetragen.' : ''; }; show(); return h('div.eintrag', {}, h('p', {}, h('b', {}, e.c.name), ` (Zeile ${e.lines[0]})`, h('br'), where(e.c)), h('p', {}, h('span.muted', {}, e.dup.inFile ? 'In derselben Datei: ' : 'In der Kartei: '), d.name, h('br'), where(d)), h('p.muted', {}, e.dup.why + '.'), neu, choice('Was tun?', [...(e.dup.inFile ? [] : [['merge', 'Vorhandenen ergänzen']]), ['new', 'Neu anlegen'], ['skip', 'Überspringen']], e.act, v => { e.act = v; show(); draw(); })); };
     const drawD = () => { progressive(dl, chk, row, 30); progressive(sl, sicher, row, 30); };
     draw(); drawD(); const alle = (l, a) => () => { l.forEach(e => { if (a !== 'merge' || !e.dup.inFile) e.act = a; }); draw(); drawD(); };
-    box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, `${plural(list.length, 'Kunde', 'Kunden')} gefunden`), sum, h('p', {}, nt.length ? `Gebiete aus der Liste: ${nt.join(', ')}. ` : 'Die Liste enthält keine Gebiete. ', ohne && nt.length ? `${plural(ohne, 'Kunde hat', 'Kunden haben')} kein Gebiet. Die App sortiert sie danach nach PLZ ein und markiert sie mit "(prüfen)".` : ''), warn.length ? h('details', {}, h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, plural(warn.length, 'Hinweis', 'Hinweise')), h('ul', {}, warn.slice(0, 300).map(w => h('li', {}, w)))) : null),
+    box.replaceChildren(...[h('section.panel.stack', {}, h('h2', {}, `${plural(list.length, 'Kunde', 'Kunden')} gefunden`), sum, h('p', {}, nt.length ? `Gebiete aus der Liste: ${nt.join(', ')}. ` : 'Die Liste enthält keine Gebiete. ', ohne && nt.length ? `${plural(ohne, 'Kunde hat', 'Kunden haben')} kein Gebiet. Die App sortiert sie danach nach PLZ ein und markiert sie mit "(prüfen)".` : ''), warn.length ? h('details', {}, h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, plural(warn.length, 'Hinweis', 'Hinweise')), h('ul', {}, warn.slice(0, 300).map(w => h('li', {}, w)))) : null),
       chk.length ? h('section.panel', {}, h('h2', {}, `Bitte kurz ansehen (${chk.length})`), h('p.muted', {}, 'Hier passt etwas nicht ganz zusammen, zum Beispiel gleiche Adresse, aber anderer Name. Die App hat schon etwas vorgeschlagen.'), h('div.row', { style: { margin: '10px 0' } }, btn('Alle ergänzen', '', alle(chk, 'merge')), btn('Alle neu anlegen', '', alle(chk, 'new')), btn('Alle überspringen', '', alle(chk, 'skip'))), dl) : null,
       sicher.length ? h('details.panel', {}, h('summary', {}, h('b', {}, `Sicher erkannt, wird ergänzt (${sicher.length})`)), h('p.muted', { style: { margin: '10px 0' } }, 'Vorhandenes bleibt stehen. Weicht etwas ab, steht es danach in den Notizen.'), sl) : null,
-      h('div.savebar', {}, btn('Zurück', 'back', prev), btn('Jetzt einlesen', 'check', async () => { const p = progress('Kunden werden eingelesen'); let r; try { await tick(); r = await runImport(list, p.set); } finally { p.done(); } step4(r); }, 'primary big')));
+      h('div.savebar', {}, btn('Zurück', 'back', prev), btn('Jetzt einlesen', 'check', async () => { const p = progress('Kunden werden eingelesen'); let r; try { await tick(); r = await runImport(list, p.set); } finally { p.done(); } step4(r); }, 'primary big'))].filter(Boolean));
     scrollTo(0, 0);
   }
   function step4(r) {
     const none = [...S.customers.values()].filter(c => !c.territoryId).length;
-    box.replaceChildren(h('section.panel.stack', {}, h('h2', {}, 'Fertig eingelesen'), h('p', {}, `${plural(r.nNew, 'Kunde', 'Kunden')} neu angelegt, ${r.nUp} ergänzt, ${r.nSkip} übersprungen.${r.nOrders ? ` ${plural(r.nOrders, 'Auftrag steht', 'Aufträge stehen')} jetzt in der Bestellhistorie.` : ''}${r.terr ? ` ${plural(r.terr, 'Gebiet', 'Gebiete')} neu angelegt.` : ''}`), r.nSorted ? h('p', {}, `${plural(r.nSorted, 'Kunde', 'Kunden')} ohne Gebiet nach PLZ einsortiert und mit "(prüfen)" markiert.`) : null, h('div.row', {}, btn('Kunden ansehen', 'people', () => go('/kunden'), 'primary'), btn('Weitere Liste einlesen', 'file', step1), r.nSorted ? btn('Gebiete prüfen', 'nav', () => go('/gebiete/pruefen')) : null, none && S.territories.size ? btn(`${plural(none, 'Kunde', 'Kunden')} ohne Gebiet zuordnen`, 'nav', () => go('/gebiete/vorschlaege')) : null),
-      r.nNew || r.nUp ? h('div', {}, btn('Einlesen rückgängig machen', 'trash', async () => { if (!await confirm('Einlesen rückgängig machen?', `Neu angelegte Kunden werden entfernt, ergänzte Kunden bekommen ihren Stand von vorher zurück. Kunden, bei denen inzwischen ein Besuch oder Beleg steht, bleiben.`, 'Rückgängig machen', true)) return; await r.undo(); toast('Einlesen rückgängig gemacht'); render(); }, 'quiet danger')) : null)); scrollTo(0, 0);
+    box.replaceChildren(...[h('section.panel.stack', {}, h('h2', {}, 'Fertig eingelesen'), h('p', {}, `${plural(r.nNew, 'Kunde', 'Kunden')} neu angelegt, ${r.nUp} ergänzt, ${r.nSkip} übersprungen.${r.nOrders ? ` ${plural(r.nOrders, 'Auftrag steht', 'Aufträge stehen')} jetzt in der Bestellhistorie.` : ''}${r.terr ? ` ${plural(r.terr, 'Gebiet', 'Gebiete')} neu angelegt.` : ''}`), r.nSorted ? h('p', {}, `${plural(r.nSorted, 'Kunde', 'Kunden')} ohne Gebiet nach PLZ einsortiert und mit "(prüfen)" markiert.`) : null, h('div.row', {}, btn('Kunden ansehen', 'people', () => go('/kunden'), 'primary'), btn('Weitere Liste einlesen', 'file', step1), r.nSorted ? btn('Gebiete prüfen', 'nav', () => go('/gebiete/pruefen')) : null, none && S.territories.size ? btn(`${plural(none, 'Kunde', 'Kunden')} ohne Gebiet zuordnen`, 'nav', () => go('/gebiete/vorschlaege')) : null),
+      r.nNew || r.nUp ? h('div', {}, btn('Einlesen rückgängig machen', 'trash', async () => { if (!await confirm('Einlesen rückgängig machen?', `Neu angelegte Kunden werden entfernt, ergänzte Kunden bekommen ihren Stand von vorher zurück. Kunden, bei denen inzwischen ein Besuch oder Beleg steht, bleiben.`, 'Rückgängig machen', true)) return; await r.undo(); toast('Einlesen rückgängig gemacht'); render(); }, 'quiet danger')) : null)); scrollTo(0, 0].filter(Boolean));
   }
 }
