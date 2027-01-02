@@ -4,13 +4,14 @@
    Steht die fremde Fassung in unserer Vorgeschichte, ist unsere neuer, und umgekehrt. Sonst wurde an beiden Geräten geändert: ein Konflikt. */
 import { h, norm, fmt, plural, tick, cmp, icon } from './util.js';
 import { S, DATA, META, local, tx, load, put, putAll, purge, deviceId, reloadOthers, same, VISIT_MODES, RESULTS } from './db.js';
-import { btn, field, input, choice, toggle, dialog, confirm, toast, progress, pick, shareFile } from './ui.js';
+import { btn, field, input, choice, toggle, dialog, confirm, toast, progress, pick } from './ui.js';
 import { go, render } from './main.js';
 import { top } from './views.js';
 import { writeBox, readBox, saltOf, derive } from './backup.js';
 import { geoText } from './geo.js';
 import { totals, money, docTitle, nextNo, storeDoc } from './orders.js';
 import { findDups } from './oldorders.js';
+import { saveDay, saveWeek } from './sichern.js';
 
 const MAGIC = 'MTISYN1\n', EXT = '.mtisync', ATOM = new Set(['documents']);
 
@@ -54,7 +55,7 @@ export function plan(m) {
 }
 
 const blobIds = async () => new Set(await tx('blobs', 'readonly', t => t.objectStore('blobs').getAllKeys()));
-const peers = async () => await local.get('syncPeers') || {};
+export const peers = async () => await local.get('syncPeers') || {};
 export async function makeFile(all, set = () => { }) {
   const have = await blobIds(), ps = Object.values(await peers()), mine = [...S.files.values()].filter(f => !f.pending && have.has(f.id)).map(f => f.id), files = all || !ps.length ? mine : mine.filter(id => ps.some(p => !p.have.includes(id)));
   const stores = Object.fromEntries([...DATA, 'purged'].map(s => [s, [...S[s].values()].filter(r => !r.pending)]));
@@ -126,36 +127,38 @@ export const openConflicts = async () => (await local.get('syncConflicts') || []
 
 /* ---------- Oberfläche ---------- */
 const when = t => new Date(t).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-const canDir = () => 'showDirectoryPicker' in self; const fname = n => `Abgleich ${n}${EXT}`;
+export const canDir = () => 'showDirectoryPicker' in self; export const fname = n => `Abgleich ${n}${EXT}`;
 const summary = r => r.old ? `${r.name}: Diese Datei ist älter als der letzte Abgleich und wurde übergangen.` : `${r.name}: ${r.nNew + r.nUp + r.nDel + r.nFiles ? [r.nNew && `${r.nNew} neu`, r.nUp && `${r.nUp} geändert`, r.nDel && `${r.nDel} gelöscht`, r.nFiles && plural(r.nFiles, 'Datei übertragen', 'Dateien übertragen')].filter(Boolean).join(', ') : 'nichts Neues'}.`;
 let last = [];
 async function readAll(files) {
   const res = []; for (const f of files) { const k = await keyFor(f); if (!k) continue; const p = progress(`${f.name} wird eingelesen`); try { await tick(); const r = await readSync(f, k, p.set); if (!r.own) res.push(r); } finally { p.done(); } } return res;
 }
-async function askName() {
+export async function askName() {
   const o = { n: await local.get('devName') || (/iPhone/.test(navigator.userAgent) ? 'iPhone' : navigator.maxTouchPoints > 1 && !/Windows/.test(navigator.userAgent) ? 'iPad' : 'PC') }, i = input(o, 'n'), ok = await dialog('Wie heißt dieses Gerät?', h('div.stack', {}, choice('Gerät', ['iPad', 'iPhone', 'PC'].map(x => [x, x]), o.n, v => { i.value = o.n = v; }), field('Name', i, 'Jedes Gerät braucht einen eigenen Namen.')), [['Abbrechen', false], ['Speichern', true, 'primary']]);
   const n = o.n.replace(/[^\p{L}\d _-]/gu, '').trim(); if (!ok || !n) return false; if (Object.values(await peers()).some(p => norm(p.name) === norm(n))) { toast(`Ein anderes Gerät heißt schon "${n}".`); return false; } await local.set('devName', n); return true;
 }
 async function perm(dir) { return await dir.queryPermission({ mode: 'readwrite' }) === 'granted' || await dir.requestPermission({ mode: 'readwrite' }) === 'granted'; }
-async function viaFolder(dir, all) {
-  if (!await perm(dir)) return toast('Ohne Erlaubnis für den Ordner geht der Abgleich nicht.'); const n = await local.get('devName'), mine = fname(n), fs = [], ps = Object.values(await peers()), seen = await local.get('syncSeen') || {};
+/** Liest die fremden Dateien aus dem Ordner und schreibt die eigene. */
+export async function syncFolder(dir, all) {
+  if (!await perm(dir)) return void toast('Ohne Erlaubnis für den Ordner geht der Abgleich nicht.'); const n = await local.get('devName'), mine = fname(n), fs = [], ps = Object.values(await peers()), seen = await local.get('syncSeen') || {};
   try { for await (const e of dir.values()) if (e.kind === 'file' && e.name.normalize('NFC').endsWith(EXT) && e.name.normalize('NFC') !== mine) { const f = await e.getFile(); if (seen[f.name] !== f.lastModified + ':' + f.size) fs.push(f); } } catch (e) { console.warn(e); throw new Error('Der Ordner lässt sich nicht lesen. Ist iCloud gestartet und mit dem Internet verbunden?'); }
   last = await readAll(fs); for (const f of fs) seen[f.name] = f.lastModified + ':' + f.size; if (last.length === fs.length) await local.set('syncSeen', seen);
   const p = progress('Eigene Datei wird geschrieben'); try { const x = await makeFile(all || !ps.length && !last.length, p.set), w = await (await dir.getFileHandle(mine, { create: true })).createWritable(); await w.write(x.b); await w.close(); await local.set('lastSyncOut', x.created); await local.set('lastSync', Date.now()); } finally { p.done(); }
-  toast('Abgleich fertig'); render(true);
+  return true;
 }
+async function viaFolder(dir, all) { if (await syncFolder(dir, all)) { toast('Abgleich fertig'); render(true); } }
 export async function syncView() {
   if (!await local.get('devName')) return h('div.stack', {}, top('Abgleich', '/mehr'), h('section.panel.stack', {}, h('h2', {}, 'Geräte abgleichen'), h('p', {}, 'Bringt iPad, iPhone und PC auf denselben Stand. Jedes Gerät legt eine eigene verschlüsselte Datei in iCloud Drive ab und liest die Dateien der anderen. Änderungen werden zusammengeführt, nichts wird einfach überschrieben.'), h('p.hinweis', { style: { margin: 0 } }, 'Erstelle vor dem ersten Abgleich auf jedem Gerät eine Sicherung und entferne die Testkunden.'), h('div', {}, btn('Dieses Gerät benennen', 'check', async () => { if (await askName()) render(true); }, 'primary big'))));
   const name = await local.get('devName'), ps = await peers(), lo = await local.get('lastSyncOut'), dir = canDir() && await local.get('syncDir'), con = await openConflicts(), nums = sameNumbers(), dups = Object.keys(ps).length ? findDups().length : 0, o = { all: false }, demo = [...S.customers.values()].filter(c => c.demo).length, list = Object.entries(ps).sort((a, b) => cmp(a[1].name, b[1].name));
   const readBtn = btn('Dateien der anderen Geräte einlesen', 'file', async () => { const fs = await pick(''); if (!fs.length) return; const ok = fs.filter(f => f.name.normalize('NFC').includes(EXT.slice(0, 8))); if (!ok.length) return toast(`Bitte Dateien mit der Endung ${EXT} auswählen.`); last = await readAll(ok); if (!last.length) toast(`Das war nur die eigene Datei. Wähle die Dateien der anderen Geräte.`); render(true); }, 'primary big');
-  const writeBtn = btn('Eigene Datei ablegen', 'share', async () => { const p = progress('Abgleichdatei wird verschlüsselt'); let x; try { await tick(); x = await makeFile(o.all, p.set); } finally { p.done(); } if (await shareFile(x.b, fname(name), 'application/octet-stream')) { await local.set('lastSyncOut', x.created); await local.set('lastSync', Date.now()); render(true); } }, 'primary big');
+  const writeBtn = btn('Eigene Datei ablegen', 'share', () => saveDay(o.all), 'primary big');
   const allT = list.length ? toggle('Alle Fotos und PDFs mitgeben', false, v => { o.all = v; }, 'Nur nötig, wenn ein neues Gerät dazukommt. Sonst enthält die Datei nur, was einem Gerät noch fehlt.') : null;
   return h('div.stack', {}, top('Abgleich', '/mehr'), demo ? h('p.hinweis', { style: { margin: 0 } }, 'Auf diesem Gerät sind noch Testkunden. Entferne sie vor dem Abgleich unter "Mehr", sonst kommen sie auf alle Geräte.') : null,
     last.length ? h('section.panel.stack', {}, h('h2', {}, 'Ergebnis'), last.map(r => h('p', {}, summary(r))), last.some(r => r.missing) ? h('p.muted', {}, `${plural(last.at(-1).missing, 'Foto oder PDF fehlt', 'Fotos oder PDFs fehlen')} hier noch. Lege deine eigene Datei ab, dann liefert das andere Gerät sie beim nächsten Abgleich nach.`) : null, last.some(r => r.skew) ? h('p.hinweis', {}, 'Die Uhrzeit der Geräte weicht stark ab. Bitte auf beiden "automatisch" einstellen.') : null) : null,
     con.length ? h('section.panel.stack', {}, h('h2', {}, `${plural(con.length, 'Angabe', 'Angaben')} auf zwei Geräten geändert`), h('p.muted', {}, 'Vorläufig gilt die neuere Fassung. Wähle, welche stimmt.'), con.slice(0, 60).map(c => conflict(c)), con.length > 1 ? h('div', {}, btn('Überall die neuere Fassung behalten', 'check', async () => { if (await confirm('Neuere Fassungen behalten?', `Gilt für alle ${con.length} Angaben.`, 'Behalten')) { for (const c of con) await resolve(c, c.win === 'a' ? 'ours' : 'theirs'); render(true); } })) : null) : null,
     nums.length ? h('section.panel.stack', {}, h('h2', {}, 'Doppelte Auftragsnummern'), nums.map(l => h('div.stack', {}, h('p.hinweis', { style: { margin: 0 } }, `Auftrag ${l[0].no} gibt es ${l.length}-mal. Gib einem davon eine neue Nummer.`), l.map(d => h('div.item', {}, h('a', { href: '#/beleg/' + d.id }, h('b', {}, S.customers.get(d.customerId).name), h('small.muted', {}, `${fmt(d.date)}, ${money(totals(d).net)} €${d.signature ? ', unterschrieben' : ''}`)), btn('Neue Nummer', 'edit', () => renumber(d))))))) : null,
     dups ? h('div.banner', { style: { margin: 0 } }, h('span', {}, h('b', {}, plural(dups, 'mögliche Dublette', 'mögliche Dubletten')), h('small', {}, 'Zum Beispiel, weil ein Kunde auf zwei Geräten angelegt wurde.')), btn('Prüfen', 'search', () => go('/dubletten'))) : null,
-    dir ? h('section.panel.stack', {}, h('h2', {}, 'Abgleichen'), h('p', {}, `Liest die Dateien der anderen Geräte aus dem Ordner "${dir.name}" und legt die eigene dort ab.`), h('div', {}, btn('Jetzt abgleichen', 'check', () => viaFolder(dir, o.all), 'primary big')), allT, h('div', {}, btn('Anderen Ordner wählen', 'file', chooseDir, 'quiet')))
+    dir ? h('section.panel.stack', {}, h('h2', {}, 'Abgleichen'), h('p', {}, `Liest die Dateien der anderen Geräte aus dem Ordner "${dir.name}" und legt die eigene dort ab.`), h('div.row', {}, btn('Jetzt abgleichen', 'check', () => viaFolder(dir, o.all), 'primary big'), btn('Woche sichern', 'lock', saveWeek)), h('small.muted', {}, 'Woche sichern gleicht ab und legt zusätzlich eine vollständige Sicherung an.'), allT, h('div', {}, btn('Anderen Ordner wählen', 'file', chooseDir, 'quiet')))
       : [canDir() ? h('section.panel.stack', {}, h('h2', {}, 'Mit Ordner verbinden'), h('p', {}, 'Wähle einmal den Abgleich-Ordner in iCloud Drive. Danach genügt auf diesem PC ein Klick.'), h('div', {}, btn('Ordner auswählen', 'file', chooseDir, 'primary big'))) : null,
         h('section.panel.stack', {}, h('h2', {}, '1. Einlesen'), h('p', {}, 'Wähle in iCloud Drive die Abgleichdateien der anderen Geräte aus, auch mehrere auf einmal.'), h('div', {}, readBtn)),
         h('section.panel.stack', {}, h('h2', {}, '2. Ablegen'), h('p', {}, `Im Teilen-Menü "In Dateien sichern" wählen, dann den Abgleich-Ordner in iCloud Drive. Die alte Datei "${fname(name)}" ersetzen.`), h('div', {}, writeBtn), allT, lo ? h('small.muted', {}, 'Zuletzt abgelegt am ' + when(lo)) : null)],

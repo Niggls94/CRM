@@ -13,6 +13,7 @@ import { historyPanel } from './historie.js';
 import { sheetBtn, sheetPicker, detach } from './blatt.js';
 import { softTag, softSeat, sumOf, countOf, yearChoice, yearText } from './umsatz.js';
 import { listOf } from './importer.js';
+import { savePanel, offerDay } from './sichern.js';
 import { syncBanner } from './sync.js';
 import { geoOf, geocodeLater } from './geo.js';
 
@@ -31,7 +32,7 @@ export const tel = s => 'tel:' + String(s).replace(/[^\d+]/g, '').replace(/^49(?
 export async function home() {
   await loadF(); const t = today(), box = h('div.stack');
   const vs = [...S.visits.values()].filter(v => v.date === t).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = [await syncBanner(), await backupBanner()], offen = await openPanel();
+  const drafts = (await local.drafts()).filter(d => S.customers.has(d.cid)), banner = [await syncBanner(), await backupBanner()], offen = await openPanel(), sichern = await savePanel(); setTimeout(() => offerDay().catch(e => console.warn(e)), 500);
   const lists = h('div.cols');
   const draw = () => {
     const end = addDays(t, 7), fu = [...S.followups.values()].filter(f => !f.done && f.date <= end && S.customers.has(f.customerId) && inTerr(S.customers.get(f.customerId))).sort((a, b) => a.date.localeCompare(b.date));
@@ -44,7 +45,7 @@ export async function home() {
   draw();
   return h('div.stack', {}, h('div.top', {}, h('div', { style: { flex: 1 } }, h('h1', {}, fmtLong(t)), h('p.muted', {}, 'Kalenderwoche ' + kw(t)))), banner, offen,
     drafts.map(d => h('div.banner', {}, h('span', {}, h('b', {}, `Angefangen: ${d.doc ? TYPES[d.type] : 'Bericht'}, ${S.customers.get(d.cid).name}`), h('small', {}, 'Deine Eingaben sind noch da.')), btn('Weiterschreiben', 'edit', () => go(d.doc ? (d.vid ? '/beleg/' + d.vid : `/beleg/neu/${d.type}/${d.cid}`) : d.vid ? '/besuch/' + d.vid : '/besuch/neu/' + d.cid)))),
-    h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')),
+    h('div.grid2', {}, btn('Besuch erfassen', 'plus', () => go('/besuch'), 'primary big'), btn(`Tagesbericht (${plural(vs.length, 'Eintrag', 'Einträge')})`, 'report', () => go('/bericht/tag/' + t), 'big')), sichern,
     S.customers.size ? null : h('div.panel.stack', {}, h('h2', {}, 'So geht es los'), h('p', {}, 'Lege deine Kunden einzeln an oder lies deine Excel-Liste ein. Zum Ausprobieren gibt es unter "Mehr" erfundene Testkunden.'), h('div.row', {}, h('div.row', { style: { 'justify-content': 'center' } }, btn('Alte Aufträge einlesen', 'file', () => go('/altbelege'), 'primary'), btn('Excel-Liste einlesen', 'file', () => go('/import'))), btn('Kunden anlegen', 'plus', () => go('/kunde/neu')))),
     S.customers.size ? todayPanel(() => render(true)) : null, S.customers.size ? wunschPanel() : null, S.customers.size ? suggestPanel() : null, terrChips(draw), lists);
 }

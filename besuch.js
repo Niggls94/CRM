@@ -32,9 +32,11 @@ export async function beforeShare(from, to) {
   const l = await openItems(from, to < today() ? to : today()); if (!l.length) return true;
   return await dialog('Da ist noch etwas offen', close => h('div.stack', {}, h('p', {}, `${plural(l.length, 'Kunde ist', 'Kunden sind')} noch nicht abgeschlossen. Tippe einen an, um den Bericht zu ergänzen.`), openList(l, () => close(false))), [['Zurück', false], ['Trotzdem weiter', true, 'primary']]) === true;
 }
+/** Ab einer Stunde vor Feierabend */
+export const isLate = () => { const [hh, mm] = setting('work').to.split(':').map(Number); return nowTime() >= `${String(Math.max(0, hh - 1)).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
 /** Erinnerung auf der Startseite: Offenes von früheren Tagen immer, Heutiges ab einer Stunde vor Feierabend. */
 export async function openPanel() {
-  const t = today(), [hh, mm] = setting('work').to.split(':').map(Number), spaet = nowTime() >= `${String(Math.max(0, hh - 1)).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const t = today(), spaet = isLate();
   const l = [...(await openItems(addDays(t, -14), addDays(t, -1))).filter(x => !x.plan), ...(spaet ? await openItems(t) : [])]; if (!l.length) return null;
   return h('section.panel.stack.fehlt', {}, h('h2', {}, icon('bell'), `${plural(l.length, 'Besuch ist', 'Besuche sind')} noch nicht abgeschlossen`), openList(l));
 }
