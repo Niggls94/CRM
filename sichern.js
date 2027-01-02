@@ -28,15 +28,16 @@ function own(since) {
 }
 /** Grün: alles gesichert. Blau: seit der letzten Sicherung kam heute etwas dazu. Gelb: Eingaben von früheren Tagen sind noch nicht gesichert. */
 async function state() {
-  const last = await local.get('lastSyncOut') || 0, l = own(last); if (!last) return { c: 'faellig', text: 'Noch nie gesichert' }; if (!l.length) return { c: 'gut', text: 'Gesichert ' + when(last) };
+  const last = await local.get('lastSyncOut') || 0, l = own(last), p = Object.values(await peers()).sort((a, b) => b.created - a.created)[0], neuer = p && p.created > last, fremd = neuer ? `Eingelesen: Stand vom Gerät „${p.name}“, ${when(p.created)}.` : '';
+  if (!last) return { c: 'faellig', text: 'Noch nie gesichert', fremd }; if (!l.length) return neuer ? { c: 'gut', text: `Auf dem Stand vom „${p.name}“, ${when(p.created)}`, sub: `Hier gibt es nichts Neues zu sichern. Dieses Gerät selbst hat zuletzt ${when(last)} gesichert.` } : { c: 'gut', text: 'Gesichert ' + when(last) };
   const n = daysBetween(iso(new Date(Math.min(...l))), today()), neu = plural(l.length, 'neue Eingabe', 'neue Eingaben');
-  return n < 1 ? { c: 'neu', text: 'Gesichert ' + when(last), sub: `Seitdem ${neu}. ${l.length === 1 ? 'Sie ist' : 'Sie sind'} auf diesem Gerät gespeichert.` } : { c: 'faellig', text: n === 1 ? 'Seit gestern nicht gesichert' : `Seit ${n} Tagen nicht gesichert`, sub: `${neu}, auf diesem Gerät gespeichert.` };
+  return n < 1 ? { c: 'neu', text: 'Gesichert ' + when(last), sub: `Seitdem ${neu}. ${l.length === 1 ? 'Sie ist' : 'Sie sind'} auf diesem Gerät gespeichert.`, fremd } : { c: 'faellig', fremd, text: n === 1 ? 'Seit gestern nicht gesichert' : `Seit ${n} Tagen nicht gesichert`, sub: `${neu}, auf diesem Gerät gespeichert.` };
 }
 async function dayPanel() {
   const s = await state(), ps = Object.values(await peers()), at = Math.max(0, ...ps.map(p => p.at)), alt = at && Math.floor((Date.now() - at) / 864e5), dr = (await local.drafts()).length;
-  return h('section.panel.stack.tagsichern', { class: s.c }, h('div.row.between', {}, h('span.sicherstand', {}, icon(s.c === 'faellig' ? 'bell' : 'check'), h('span', {}, h('b', {}, s.text), s.sub ? h('small.muted', {}, s.sub) : null)), btn('Tag sichern', 'lock', () => saveDay(), s.c === 'gut' ? 'big' : 'primary big')),
+  return h('section.panel.stack.tagsichern', { class: s.c }, h('div.row.between', {}, h('span.sicherstand', {}, icon(s.c === 'faellig' ? 'bell' : 'check'), h('span', {}, h('b', {}, s.text), s.sub ? h('small.muted', {}, s.sub) : null, s.fremd ? h('small.muted', { style: { display: 'block' } }, s.fremd) : null)), btn('Tag sichern', 'lock', () => saveDay(), s.c === 'gut' ? 'big' : 'primary big')),
     dr ? h('small.muted', {}, 'Angefangene Berichte und Belege kommen erst mit, wenn du sie speicherst.') : null,
-    h('div.row', { style: { gap: 0 } }, ps.length ? btn(alt > 9 ? `Vom PC holen, zuletzt vor ${alt} Tagen` : 'Neuen Stand vom PC holen', 'file', () => go('/abgleich'), 'quiet') : null, btn('So geht es', 'eye', () => go('/sichern'), 'quiet')));
+    h('div.row', { style: { gap: 0 } }, ps.length ? btn(alt > 9 ? `Andere Geräte einlesen, zuletzt vor ${alt} Tagen` : 'Stand anderer Geräte einlesen', 'file', () => go('/abgleich'), 'quiet') : null, btn('So geht es', 'eye', () => go('/sichern'), 'quiet')));
 }
 /** Abends, wenn alles abgeschlossen ist, einmal am Tag von selbst anbieten. Die Datei entsteht, während die Frage offen ist, dann genügt ein Tipp. */
 export async function offerDay() {
