@@ -5,6 +5,7 @@ import { btn, act, field, input, choice, select, toggle, empty, customerPicker, 
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
 import { viaPanel, VIA } from './einnahmen.js';
+import { artikelPicker } from './katalog.js';
 import { takeItem, merkDone } from './merken.js';
 import { sheetBtn, sheetPicker, showSheets } from './blatt.js';
 import { lastContact, contactWatcher, showKartei } from './besuch.js';
@@ -106,7 +107,7 @@ async function docForm(type, cid, id, visitId) {
       const price = h('input.preis', { type: 'text', inputmode: 'decimal', value: it.manual ? it.price : (tierPrice(it.tiers, it.qty) == null ? '' : unit(tierPrice(it.tiers, it.qty))), placeholder: 'Preis', onfocus: e => e.target.select(), oninput: e => { it.manual = true; it.price = e.target.value; ch(); } });
       const staffel = it.tiers?.length > 1 ? 'Staffel: ' + it.tiers.map(([m, p]) => `ab ${m} Stück ${unit(p)} €`).join(', ') : '';
       return h('div.panel.stack', {},
-        h('div.row.between', { style: { 'flex-wrap': 'nowrap' } }, h('span', {}, h('b', {}, it.name), h('small.muted', {}, [it.sku, staffel].filter(Boolean).join('. '))), h('button.iconbtn.danger', { type: 'button', 'aria-label': it.name + ' entfernen', onclick: () => { d.items.splice(n, 1); drawItems(); ch(); } }, icon('x'))),
+        h('div.row.between', { style: { 'flex-wrap': 'nowrap' } }, h('span', {}, h('b', {}, it.name), h('small.muted', {}, [it.sku, staffel, it.hint].filter(Boolean).join('. ')), it.haendler && h('small.haendler', {}, it.haendler)), h('button.iconbtn.danger', { type: 'button', 'aria-label': it.name + ' entfernen', onclick: () => { d.items.splice(n, 1); drawItems(); ch(); } }, icon('x'))),
         it.check && h('p.hinweis', {}, 'Aus der Preisliste: ' + it.check),
         h('div.zahlen', {}, field('Menge', qty), field('Preis je Stück €', price), field('Rabatt %', input(it, 'disc', { inputmode: 'decimal', change: ch }))),
         field('Zusatz (Farbe, Größe, Hinweis)', input(it, 'extra', { change: ch })),
@@ -118,7 +119,7 @@ async function docForm(type, cid, id, visitId) {
     const p = await productPicker(); if (!p) return;
     aufnehmen(p); drawItems(); ch(); setTimeout(() => items.lastElementChild?.querySelector('input').focus(), 80);
   };
-  const aufnehmen = p => d.items.push({ productId: p.id || '', sku: p.sku || '', name: p.name, note: p.note || '', tiers: p.tiers || [], check: p.check || '', qty: 1, price: '', manual: !p.tiers?.length, disc: '', extra: '' });
+  const aufnehmen = p => d.items.push({ productId: p.id || '', sku: p.sku || '', name: p.name, note: p.note || '', tiers: p.tiers || [], check: p.check || '', qty: 1, price: '', manual: !p.tiers?.length, disc: '', extra: '', ...(p.haendler ? { haendler: p.haendler, hint: p.hint || '' } : {}) });
   const drawSig = () => sigBox.replaceChildren(d.signature ? h('div.stack', {}, h('img.sig', { src: d.signature, alt: 'Unterschrift des Kunden' }), h('div.row', {}, btn('Neu unterschreiben', 'edit', sign), btn('Unterschrift entfernen', 'trash', () => { d.signature = ''; dirty = true; drawSig(); later(); }, 'quiet danger'))) : h('div', {}, btn('Kunde unterschreibt', 'edit', sign, 'big')));
   async function sign() {
     if (!d.items.length) return toast('Bitte zuerst die Artikel eintragen.');
@@ -196,16 +197,7 @@ async function removeDoc(d) {
   await purge([['documents', d.id], ...(d.fileId && S.files.has(d.fileId) ? [['files', d.fileId]] : [])]);
 }
 
-function productPicker() {
-  const n = {}; for (const d of docs()) for (const i of d.items) if (i.productId) n[i.productId] = (n[i.productId] || 0) + 1;
-  const all = [...S.products.values()].map(p => ({ p, s: norm([p.sku, p.name, p.group].join(' ')) + ' ' + String(p.sku).replace(/\D/g, '') })).sort((a, b) => (n[b.p.id] || 0) - (n[a.p.id] || 0) || cmp(a.p.sku || 'z', b.p.sku || 'z'));
-  let el, typed = ''; const blatt = new Set(); for (const f of S.files.values()) if (f.kind === 'datenblatt') for (const id of [f.productId, ...(f.productIds || [])]) blatt.add(id);
-  return dialog('Artikel wählen', close => {
-    el = searchList('Name oder Artikelnummer', w => { const r = all.filter(x => w.every(y => x.s.includes(y))).map(x => x.p); typed = el?.querySelector('input').value.trim() || ''; return typed ? [...r, { free: typed }] : r; },
-      p => p.free ? h('button.line', { type: 'button', onclick: () => close({ name: p.free }) }, h('span', {}, h('b', {}, `"${p.free}" als freie Position`), h('small.muted', {}, 'Preis selbst eintragen'))) : h('div.zeilemitblatt', {}, h('button.line', { type: 'button', onclick: () => close(p) }, h('span', {}, h('b', {}, p.name), h('small.muted', {}, [p.sku, p.group, p.lager && 'Lagerbereinigung'].filter(Boolean).join(', '))), h('span.state', {}, p.tiers?.length ? (p.tiers.length > 1 ? 'ab ' : '') + unit(Math.min(...p.tiers.map(t => t[1]))) + ' €' : 'ohne Preis')), blatt.has(p.id) ? h('button.iconbtn', { type: 'button', 'aria-label': 'Datenblatt ' + p.name, title: 'Datenblatt', onclick: () => showSheets(sheetsOf(p.id), 0, { voll: true }) }, icon('eye')) : null), { focus: true });
-    return el;
-  });
-}
+function productPicker() { const used = {}; for (const d of docs()) for (const i of d.items) if (i.productId) used[i.productId] = (used[i.productId] || 0) + 1; return artikelPicker({ used }); }
 
 /* ---------- Unterschrift ---------- */
 function signaturePad(amount) {

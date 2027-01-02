@@ -14,6 +14,7 @@ import { planList, planPage } from './planen.js';
 import { oldOrders, duplicates } from './oldorders.js';
 import { incomeView, reorderView } from './einnahmen.js';
 import { callView } from './anrufliste.js';
+import { dealerView } from './katalog.js';
 import { zipView } from './plz.js';
 import { syncView } from './sync.js';
 import { mailsView } from './mails.js';
@@ -25,7 +26,7 @@ const routes = [
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
   [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)(?:\/besuch\/([\w-]+))?$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
   [/^\/top$/, topView], [/^\/sichern$/, guideView], [/^\/datenblaetter$/, sheetsView], [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
-  [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/plz$/, zipView], [/^\/umsatz$/, incomeView], [/^\/nachbestellung(?:\/([\w-]+))?$/, reorderView], [/^\/anrufliste$/, callView], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
+  [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/plz$/, zipView], [/^\/haendler$/, dealerView], [/^\/umsatz$/, incomeView], [/^\/nachbestellung(?:\/([\w-]+))?$/, reorderView], [/^\/anrufliste$/, callView], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
   [/^\/karte$/, () => T.mapPage()], [/^\/karte\/(kunde|setzen)\/([\w-]+)$/, T.mapPage], [/^\/ortung$/, T.geoSetup], [/^\/tour\/([\d-]{10})$/, T.tourPage], [/^\/kalender(?:\/(woche|monat)(?:\/([\d-]{10}))?)?$/, T.calendar], [/^\/hotelwoche\/([\d-]{10})$/, T.hotelWeek],
   [/^\/produkte$/, V.products], [/^\/produkt\/(neu|[\w-]+)$/, V.product], [/^\/gebiete$/, V.territoriesView], [/^\/gebiete\/vorschlaege$/, V.suggestions], [/^\/gebiete\/pruefen$/, V.checkTerr],
   [/^\/mehr$/, A.more], [/^\/sicherung$/, A.backupView], [/^\/uebergabe$/, A.handover], [/^\/einstellungen$/, A.settings], [/^\/import$/, importView]

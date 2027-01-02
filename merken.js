@@ -6,6 +6,7 @@ import { btn, act, dialog, input, field, toast } from './ui.js';
 import { go } from './main.js';
 import { sheetBtn } from './blatt.js';
 import { productPicker } from './visit.js';
+import { findDealer } from './katalog.js';
 
 const all = c => (c?.merk || []).filter(x => !x.del), byAge = (a, b) => a.o - b.o || (a.id < b.id ? -1 : 1);
 export const openMerk = c => all(c).filter(x => !x.done);
@@ -23,6 +24,8 @@ export function joinMerk(a, b) {
   const out = (a || []).map(x => ({ ...x })); for (const x of b || []) { const o = !x.del && !x.done && out.find(y => !y.del && !y.done && sameItem(x, y)); if (o) { if (x.note && !String(o.note || '').includes(x.note)) { o.note = [o.note, x.note].filter(Boolean).join(', '); o.t = Math.max(o.t, x.t) + 1; } } else if (!out.some(y => y.id === x.id)) out.push({ ...x }); } return out.sort(byAge);
 }
 async function change(cid, id, x) { const c = S.customers.get(cid); if (!c) return; const l = [...(c.merk || [])], i = l.findIndex(y => y.id === id); if (i < 0) return; l[i] = x.del ? { id, o: l[i].o, t: Math.max(Date.now(), l[i].t + 1), del: true } : { ...l[i], ...x, t: Math.max(Date.now(), l[i].t + 1) }; await put('customers', { id: cid, merk: l }); }
+/** Merkt ein Produkt beim Kunden. false, wenn es schon offen auf der Liste steht. */
+export async function addMerk(cid, p) { const x = { productId: p.id || '', sku: p.sku || '', name: p.name, note: '', ...(p.haendler ? { haendler: p.haendler } : {}) }; if (openMerk(S.customers.get(cid)).some(y => sameItem(y, x))) return false; await addTo(cid, x); return true; }
 const addTo = (cid, x) => { const now = Date.now(); return put('customers', { id: cid, merk: [...(S.customers.get(cid).merk || []), { id: uid(), o: now, t: now, at: today(), ...x }] }); };
 /** Steht ein gemerktes Produkt in einem neuen Beleg, gilt es als gezeigt. */
 export function merkDone(cid, items, how) {
@@ -31,6 +34,7 @@ export function merkDone(cid, items, how) {
 }
 /* Übergabe eines Produkts an das Auftragsformular */
 let wartet = null;
+export const giveItem = (cid, type, p) => { wartet = { cid, type, p }; };
 export const takeItem = (cid, type) => { const w = wartet; wartet = null; return w && w.cid === cid && w.type === type ? w.p : null; };
 
 /** Zwei zusammengehörige Bereiche: "Heute zeigen" mit dem, was vom letzten Mal stammt, und "Für den nächsten Besuch" zum Aufschreiben. Ohne date alles in einem. */
@@ -38,13 +42,13 @@ export function merkPanels(cid, { date = '', order } = {}) {
   const top = h('section.panel.stack.merkliste'), bottom = h('section.panel.stack.merkliste'), C = () => S.customers.get(cid), alt = x => date && x.at < date;
   const draw = () => { if (date) drawTop(); drawBottom(); }, upd = async (id, x) => { await change(cid, id, x); draw(); };
   const zeigen = async x => { await upd(x.id, { done: today(), how: '' }); toast(x.text ? 'Notiz erledigt' : 'Als gezeigt abgehakt', 'Zurücknehmen', () => upd(x.id, { done: '' })); };
-  const beleg = (x, type) => async () => { wartet = { cid, type, p: { ...(S.products.get(x.productId) || {}), id: x.productId, sku: x.sku, name: x.name } }; await (order ? order(type) : go(`/beleg/neu/${type}/${cid}`)); };
+  const beleg = (x, type) => async () => { wartet = { cid, type, p: { ...(S.products.get(x.productId) || (x.haendler && await findDealer(x.haendler, x.sku)) || {}), id: x.productId, sku: x.sku, name: x.name } }; await (order ? order(type) : go(`/beleg/neu/${type}/${cid}`)); };
   const bemerkung = async x => { const o = { v: x.text || x.note || '' }; if (await dialog(x.text ? 'Notiz ändern' : x.name, field(x.text ? 'Notiz' : 'Bemerkung', input(o, 'v', x.text ? { rows: 4 } : {})), [['Abbrechen', false], ['Speichern', true, 'primary']])) { const v = o.v.trim(); if (x.text && !v) return upd(x.id, { del: true }); await upd(x.id, x.text ? { text: v } : { note: v }); } };
   const weg = async x => { await upd(x.id, { del: true }); toast('Von der Liste entfernt', 'Zurücknehmen', () => upd(x.id, { ...x, del: false })); };
-  const row = (x, neu) => h('div.merk', {}, h('div.row.between', { style: { 'flex-wrap': 'nowrap', 'align-items': 'flex-start' } }, h('span', {}, x.text ? h('span.pre', {}, x.text) : h('b', {}, x.name), x.sku && h('small.muted', {}, x.sku), !neu && x.note && h('small', {}, x.note), !neu && h('small.muted', {}, 'gemerkt am ' + fmt(x.at))), h('span.merkknopf', {}, neu ? null : h('button.iconbtn', { type: 'button', 'aria-label': (x.text ? 'Notiz' : 'Bemerkung zu ' + x.name) + ' ändern', onclick: act(() => bemerkung(x)) }, icon('edit')), h('button.iconbtn.danger', { type: 'button', 'aria-label': (x.name || 'Notiz') + ' von der Liste entfernen', onclick: act(() => weg(x)) }, icon('x')))),
+  const row = (x, neu) => h('div.merk', {}, h('div.row.between', { style: { 'flex-wrap': 'nowrap', 'align-items': 'flex-start' } }, h('span', {}, x.text ? h('span.pre', {}, x.text) : h('b', {}, x.name), x.sku && h('small.muted', {}, [x.sku, x.haendler].filter(Boolean).join(', ')), !neu && x.note && h('small', {}, x.note), !neu && h('small.muted', {}, 'gemerkt am ' + fmt(x.at))), h('span.merkknopf', {}, neu ? null : h('button.iconbtn', { type: 'button', 'aria-label': (x.text ? 'Notiz' : 'Bemerkung zu ' + x.name) + ' ändern', onclick: act(() => bemerkung(x)) }, icon('edit')), h('button.iconbtn.danger', { type: 'button', 'aria-label': (x.name || 'Notiz') + ' von der Liste entfernen', onclick: act(() => weg(x)) }, icon('x')))),
     neu && !x.text ? h('input', { type: 'text', value: x.note || '', placeholder: 'Bemerkung, zum Beispiel: in Weiß', 'aria-label': 'Bemerkung zu ' + x.name, autocomplete: 'off', oninput: debounce(e => change(cid, x.id, { note: e.target.value.trim() }), 250) }) : null,
     h('div.row', {}, neu && date ? null : btn(x.text ? 'Erledigt' : 'Gezeigt', 'check', () => zeigen(x)), !x.text && sheetBtn(x.productId), !x.text && !(neu && date) && [btn('In Auftrag', 'plus', beleg(x, 'auftrag'), 'quiet'), btn('In Angebot', 'plus', beleg(x, 'angebot'), 'quiet')]));
-  const dazu = async () => { const p = await productPicker(); if (!p) return; if (openMerk(C()).some(x => sameItem(x, { productId: p.id || '', sku: p.sku || '', name: p.name }))) return toast('Dieses Produkt steht schon auf der Liste.'); await addTo(cid, { productId: p.id || '', sku: p.sku || '', name: p.name, note: '' }); draw(); };
+  const dazu = async () => { const p = await productPicker(); if (!p) return; if (!await addMerk(cid, p)) return toast('Dieses Produkt steht schon auf der Liste.'); draw(); };
   function drawTop() { const l = openMerk(C()).filter(alt); top.hidden = !l.length; top.replaceChildren(h('h2', {}, 'Heute zeigen'), h('small.muted', {}, 'Beim letzten Besuch gemerkt. Was du nicht abhakst, bleibt stehen.'), ...l.map(x => row(x))); }
   function drawBottom() {
     const c = C(), l = openMerk(c).filter(x => !alt(x)), fertig = all(c).filter(x => x.done).sort((a, b) => a.done < b.done ? 1 : -1), notiz = date && l.find(x => x.text), kids = [h('h2', {}, 'Für den nächsten Besuch'), h('small.muted', {}, 'Nur für dich, steht nie im Bericht.'), ...l.filter(x => x !== notiz).map(x => row(x, !!date)), h('div', {}, btn('Interessantes Produkt merken', 'plus', dazu))];

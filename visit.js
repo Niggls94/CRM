@@ -4,6 +4,7 @@ import { btn, act, field, input, choice, toggle, customerPicker, searchList, pic
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
 import { docRow, docTitle as docTitleOf } from './orders.js';
+import { artikelPicker } from './katalog.js';
 import { merkPanels } from './merken.js';
 import { isClosed, visitTag, beforeShare, lastContact, contactWatcher, saveContactData, showKartei } from './besuch.js';
 import { reportVisits, reportPdf, reportName, metaLine } from './reports.js';
@@ -35,7 +36,7 @@ export async function visitForm(cid, vid) {
   const items = h('div'), drawI = () => items.replaceChildren(...v.items.map((it, n) => h('div.item', {}, h('span', {}, h('b', {}, it.name), it.sku && h('small.muted', {}, it.sku)), h('button.iconbtn', { type: 'button', 'aria-label': 'Menge verringern', onclick: () => { it.qty = Math.max(1, it.qty - 1); ch(); drawI(); } }, h('b', {}, '−')),
     h('input', { type: 'text', inputmode: 'numeric', value: it.qty, 'aria-label': 'Menge ' + it.name, onfocus: e => e.target.select(), oninput: e => { it.qty = Math.max(1, parseInt(e.target.value) || 1); ch(); } }), h('button.iconbtn', { type: 'button', 'aria-label': 'Menge erhöhen', onclick: () => { it.qty++; ch(); drawI(); } }, icon('plus')), h('button.iconbtn.danger', { type: 'button', 'aria-label': it.name + ' entfernen', onclick: () => { v.items.splice(n, 1); ch(); drawI(); } }, icon('x')))));
   drawI();
-  const addItem = async () => { const p = await productPicker(); if (!p) return; const e = v.items.find(i => p.id ? i.productId === p.id : i.name === p.name); if (e) e.qty++; else v.items.push({ productId: p.id || '', sku: p.sku || '', name: p.name, qty: 1 }); ch(); drawI(); };
+  const addItem = async () => { const p = await productPicker(); if (!p) return; const e = v.items.find(i => p.id ? i.productId === p.id : i.name === p.name && (i.sku || '') === (p.sku || '')); if (e) e.qty++; else v.items.push({ productId: p.id || '', sku: p.sku || '', name: p.name, qty: 1, ...(p.haendler ? { haendler: p.haendler } : {}) }); ch(); drawI(); };
 
   const order = field('Auftragsnummer', input(v, 'orderNo', { inputmode: 'numeric', change: ch })); order.hidden = v.result !== 'bestellung';
   const note = input(v, 'note', { rows: 8, change: ch, placeholder: 'Tippe auf das Mikrofon der Tastatur und sprich deine Notiz.', class: 'note' }); document.addEventListener('visibilitychange', vis);
@@ -80,15 +81,7 @@ export async function visitForm(cid, vid) {
     vid ? h('div', {}, btn('Bericht löschen', 'trash', async () => { if (await confirm('Bericht löschen?', 'Der Bericht und seine Fotos werden endgültig gelöscht.', 'Löschen', true)) { done = true; later.cancel(); await local.del(key); await purge([['visits', vid], ...filesOfVisit(v).map(f => ['files', f.id])]); go('/kunde/' + cid); } }, 'quiet danger')) : null,
     h('div.savebar', {}, btn('Verwerfen', '', discard), zu ? btn('Wieder öffnen', 'edit', () => save(false)) : btn('Zwischenspeichern', 'file', () => save(false)), zu ? btn('Änderungen speichern', 'check', () => save(true), 'primary big') : btn('Besuch abschließen', 'check', abschliessen, 'primary big')));
 }
-export function productPicker() {
-  const n = {}; for (const v of S.visits.values()) for (const i of v.items || []) if (i.productId) n[i.productId] = (n[i.productId] || 0) + 1;
-  const all = [...S.products.values()].map(p => ({ p, s: norm([p.sku, p.name, p.group].join(' ')) + ' ' + String(p.sku).replace(/\D/g, '') })).sort((a, b) => (n[b.p.id] || 0) - (n[a.p.id] || 0) || cmp(a.p.name, b.p.name)); let typed = '';
-  return dialog('Produkt auswählen', close => {
-    let el; el = searchList('Name oder Artikelnummer', w => { const r = all.filter(x => w.every(y => x.s.includes(y))).map(x => x.p); typed = el?.querySelector('input').value.trim() || ''; return typed ? [...r, { free: typed }] : r; },
-      p => p.free ? h('button.line', { type: 'button', onclick: () => close({ name: p.free }) }, h('span', {}, h('b', {}, `"${p.free}" so übernehmen`), h('small.muted', {}, 'ohne es bei den Produkten anzulegen'))) : h('button.line', { type: 'button', onclick: () => close(p) }, h('span', {}, h('b', {}, p.name), h('small.muted', {}, [p.sku, p.group].filter(Boolean).join(', ')))), { focus: true });
-    return h('div.stack', {}, el, all.length ? null : h('p.muted', {}, 'Noch keine Produkte angelegt. Du kannst den Namen einfach eintippen.'));
-  });
-}
+export function productPicker() { const used = {}; for (const v of S.visits.values()) for (const i of v.items || []) if (i.productId) used[i.productId] = (used[i.productId] || 0) + 1; return artikelPicker({ titel: 'Produkt auswählen', used, frei: ['so übernehmen', 'ohne es bei den Produkten anzulegen'] }); }
 
 /* ---------- Tages- und Wochenbericht ---------- */
 export async function report(kind, date) {

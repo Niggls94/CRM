@@ -12,7 +12,7 @@ export const STARK = 1000, MONATE = 12, lastYear = () => String(+today().slice(0
 const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
 let cache = new WeakMap(); onChange(() => { cache = new WeakMap(); });
 /** Soft-Seats samt Zubehör haben Artikelnummern ab 990. */
-const isSoft = i => /^990\d{3}/.test(String(i.sku || '').replace(/\D/g, '')) || /soft.?seat/i.test(i.name || '');
+const isSoft = i => !i.haendler && (/^990\d{3}/.test(String(i.sku || '').replace(/\D/g, '')) || /soft.?seat/i.test(i.name || ''));
 /** Umsatz und Zahl der Aufträge je Jahr, dazu der Anteil der Soft-Seats an allen bestellten Positionen. */
 export function rev(c) {
   let r = cache.get(c); if (r) return r; r = { y: {}, n: {}, pos: 0, soft: 0 }; const pos = i => { r.pos++; if (isSoft(i)) r.soft++; };
