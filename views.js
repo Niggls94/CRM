@@ -7,6 +7,7 @@ import { customerZip, backupBanner } from './admin.js';
 import { docsOf, docRow, importCatalog, dec, unit, money, TYPES } from './orders.js';
 import { todayPanel, customerDates } from './tours.js';
 import { suggestPanel, wunschPanel } from './planen.js';
+import { merkPanels } from './merken.js';
 import { mergeWith, undoPanel } from './merge.js';
 import { visitTag, openPanel, isClosed } from './besuch.js';
 import { historyPanel } from './historie.js';
@@ -130,7 +131,7 @@ export async function customer(id) {
       c.terrAuto && t && h('div.hinweis', {}, h('p', {}, `Das Gebiet ${t.name} hat die App nach der PLZ gewählt.`), h('div.row', { style: { 'margin-top': '8px' } }, btn('Gebiet stimmt', 'check', async () => { await put('customers', { id, terrAuto: false }); redraw(); }), btn('Anderes Gebiet', 'edit', () => go(`/kunde/${id}/bearbeiten`), 'quiet'))),
       c.visitHint && h('p.hinweis', {}, c.visitHint),
       h('div.row', {}, btn('Besuch erfassen', 'plus', () => go('/besuch/neu/' + id), 'primary'), phone && link(tel(phone), 'phone', 'Anrufen'), adr.length > 0 && link(mapsLink(c), 'nav', 'Route'), geoOf(c) && btn('Karte', 'map', () => go('/karte/kunde/' + id)), c.email && link('mailto:' + encodeURIComponent(c.email).replace('%40', '@'), 'mail', 'E-Mail'))),
-    await undoPanel(id), h('section.panel.stack', {}, h('h2', {}, 'Angebote und Aufträge'), h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/neu/auftrag/' + id), 'primary'), btn('Neues Angebot', 'plus', () => go('/beleg/neu/angebot/' + id))), h('div.list', {}, docsOf(id).map(d => docRow(d)))), historyPanel(c),
+    await undoPanel(id), merkPanels(id).bottom, h('section.panel.stack', {}, h('h2', {}, 'Angebote und Aufträge'), h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/neu/auftrag/' + id), 'primary'), btn('Neues Angebot', 'plus', () => go('/beleg/neu/angebot/' + id))), h('div.list', {}, docsOf(id).map(d => docRow(d)))), historyPanel(c),
     h('div.cols', {}, customerDates(c, redraw), h('section.panel', {}, h('h2', {}, 'Ansprechpartner'), ks.length ? ks.map(k => h('div.item', {}, h('span', {}, h('b', {}, k.name), k.role && h('small.muted', {}, k.role), k.note && h('small.pre', {}, k.note), k.email && h('small', {}, h('a', { href: 'mailto:' + encodeURIComponent(k.email).replace('%40', '@') }, k.email))), [k.phone, k.mobile].filter(Boolean).map(n => link(tel(n), 'phone', n)))) : h('p.muted', {}, 'Noch niemand eingetragen.')),
       h('section.panel', {}, h('div.row.between', {}, h('h2', {}, 'Wiedervorlagen'), btn('Neu', 'plus', async () => { if (await followDialog(id)) redraw(); }, 'quiet')), open.length ? open.map(f => followRow(f)) : h('p.muted', {}, 'Keine offenen Wiedervorlagen.')),
       c.notes && h('section.panel', {}, h('h2', {}, 'Notizen'), h('p.pre', {}, c.notes))),

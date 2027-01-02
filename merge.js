@@ -8,6 +8,7 @@ import { top } from './views.js';
 import { docsOf } from './orders.js';
 import { mergeHistory } from './historie.js';
 import { person, samePerson } from './oldorders.js';
+import { joinMerk, openMerk, merkText } from './merken.js';
 import { geoText } from './geo.js';
 
 /* ---------- Doppelte Kunden ---------- */
@@ -27,7 +28,7 @@ const sig = c => [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Bo
 const telKey = s => s.replace(/\D/g, '').replace(/^(0049|49)?0?/, '') || s, parts = (...v) => v.flatMap(x => String(x || '').split(/[,;]/)).map(x => x.trim()).filter(Boolean);
 const uniq = (l, key) => { const o = []; for (const v of l) if (!o.some(x => key(x) === key(v))) o.push(v); return o; };
 const TEXT = { name: 'Firma', name2: 'Zusatz', number: 'Kundennummer', formerAD: 'Ehemaliger AD', klass: 'Klasse', visitHint: 'Besuchshinweis', rhythmWeeks: 'Besuchsrhythmus in Wochen', visitMode: 'Besuchsart' };
-const OWN = new Set(['id', '_f', '_h', 'createdAt', 'updatedAt', 'dev', 'demo', 'importId', 'geo', 'inactive', 'notes', 'history', 'lastAct', 'lastVisitImport', 'territoryId', 'terrAuto', 'phone', 'phoneMore', 'email', 'emailMore', 'street', 'zip', 'city', 'shipName', 'shipStreet', 'shipZip', 'shipCity', ...Object.keys(TEXT)]);
+const OWN = new Set(['id', '_f', '_h', 'createdAt', 'updatedAt', 'dev', 'demo', 'importId', 'geo', 'merk', 'inactive', 'notes', 'history', 'lastAct', 'lastVisitImport', 'territoryId', 'terrAuto', 'phone', 'phoneMore', 'email', 'emailMore', 'street', 'zip', 'city', 'shipName', 'shipStreet', 'shipZip', 'shipCity', ...Object.keys(TEXT)]);
 const anrede = s => /^\s*(herrn?|hr\.?)\s/i.test(s || '') ? 'Herr' : /^\s*(frau|fr\.?)\s/i.test(s || '') ? 'Frau' : '';
 /** Dieselbe Person nur, wenn die Anrede nicht widerspricht. Bei "Frau Meier" und "Birgit Meier" müssen auch Telefon oder E-Mail passen. */
 function sameContact(x, k) {
@@ -54,6 +55,7 @@ export function planMerge(keepId, dropIds) {
     for (const k of ['lastVisitImport', 'lastAct']) if ((b[k] || '') > (c[k] || '')) up[k] = b[k];
     if (!b.inactive !== !c.inactive) { rest.push(`${b.name} war als ${b.inactive ? 'inaktiv' : 'aktiv'} geführt`); up.inactive = false; }
     for (const [k, m, key] of [['phone', 'phoneMore', telKey], ['email', 'emailMore', s => s.toLowerCase()]]) { const l = uniq(parts(c[k], c[m], b[k], b[m]), key); up[k] = l[0] || ''; up[m] = l.slice(1).join(', '); }
+    if (b.merk?.length) up.merk = joinMerk(c.merk, b.merk);
     if (b.history?.length) up.history = mergeHistory(b.history, c.history);
     for (const k in b) if (!OWN.has(k) && b[k] !== '' && b[k] != null && (c[k] === '' || c[k] == null)) up[k] = b[k];
     up.notes = [c.notes, b.notes && !String(c.notes || '').includes(b.notes) ? b.notes : '', rest.length ? `Aus zusammengelegtem Eintrag:\n${rest.join('\n')}` : ''].filter(Boolean).join('\n'); rests.push(...rest);
@@ -145,6 +147,7 @@ function preview(keepId, l) {
     h('dl.facts', {}, one('number', 'Kundennummer'), fact('Telefon', many(parts(up.phone, up.phoneMore), parts(a.phone, a.phoneMore), telKey)), fact('E-Mail', many(parts(up.email, up.emailMore), parts(a.email, a.emailMore), low)), shipSig(up) && fact('Lieferadresse', [shipSig(up), !shipSig(a) && [' ', neu()]]), one('klass', 'Klasse'), one('visitMode', 'Besuchsart', VISIT_MODES[up.visitMode]), one('rhythmWeeks', 'Besuchsrhythmus', `alle ${up.rhythmWeeks} Wochen`), one('formerAD', 'Ehemaliger AD'), one('visitHint', 'Besuchshinweis')),
     p.ks.length ? h('div', {}, h('b', {}, `Ansprechpartner (${p.ks.length})`), p.ks.map(k => h('p', {}, [k.name, k.role, k.phone, k.mobile, k.email].filter(Boolean).join(', '), !had.has(k.id) && [' ', neu()], k.note && h('small.muted.pre', {}, k.note)))) : null,
     h('div', {}, h('b', {}, 'Verlauf'), h('p', {}, [plural(sum(visitsOf), 'Besuch', 'Besuche'), plural(sum(docsOf), 'Beleg', 'Belege'), plural(sum(filesOf), 'Datei', 'Dateien'), up.history?.length && plural(up.history.length, 'Eintrag in der Bestellhistorie', 'Einträge in der Bestellhistorie')].filter(Boolean).join(', ')), doppelt ? h('small.muted', {}, `${plural(doppelt, 'Beleg ist', 'Belege sind')} doppelt vorhanden und ${doppelt === 1 ? 'bleibt' : 'bleiben'} einmal erhalten.`) : null),
+    openMerk(up).length ? h('div', {}, h('b', {}, 'Für den nächsten Besuch'), openMerk(up).length > openMerk(a).length && [' ', neu()], h('p', {}, merkText(up))) : null,
     up.notes ? h('div', {}, h('b', {}, 'Notizen'), up.notes !== (a.notes || '') && [' ', neu()], h('p.pre', {}, up.notes)) : null);
 }
 /** Zeigt alle gewählten Kunden und das Ergebnis. Gibt den bleibenden Kunden zurück. */

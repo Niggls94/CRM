@@ -4,6 +4,7 @@ import { btn, act, field, input, choice, toggle, customerPicker, searchList, pic
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
 import { docRow, docTitle as docTitleOf } from './orders.js';
+import { merkPanels } from './merken.js';
 import { isClosed, visitTag, beforeShare, lastContact, contactWatcher, saveContactData, showKartei } from './besuch.js';
 import { reportVisits, reportPdf, reportName, metaLine } from './reports.js';
 
@@ -68,18 +69,18 @@ export async function visitForm(cid, vid) {
     if (dirty && !await confirm('Eingaben verwerfen?', 'Alles, was du hier eingetragen hast, geht verloren.', 'Verwerfen', true)) return;
     done = true; later.cancel(); await purge(filesOfVisit(v).filter(f => f.pending).map(f => ['files', f.id])); await local.del(key); go('/kunde/' + cid);
   };
-  const sec = (t, ...x) => h('section.panel.stack', {}, t && h('h2', {}, t), x);
-  return h('div.stack', {}, top(c.name, '/kunde/' + cid, old ? visitTag(old) : null, btn('Kartei ansehen', 'people', () => showKartei(cid))), c.visitHint || c.visitMode ? h('p.hinweis', {}, [VISIT_MODES[c.visitMode], c.visitHint].filter(Boolean).join('. ')) : null,
+  const sec = (t, ...x) => h('section.panel.stack', {}, t && h('h2', {}, t), x), merk = merkPanels(cid, { date: v.date || today(), order: type => schreibe(type)() });
+  return h('div.stack', {}, top(c.name, '/kunde/' + cid, old ? visitTag(old) : null, btn('Kartei ansehen', 'people', () => showKartei(cid))), c.visitHint || c.visitMode ? h('p.hinweis', {}, [VISIT_MODES[c.visitMode], c.visitHint].filter(Boolean).join('. ')) : null, zu ? null : merk.top,
     sec('', h('div.grid2', {}, choice('Kontaktart', [['besuch', 'Besuch'], ['telefon', 'Telefon']], v.kind, set('kind')), h('div.row', { style: { 'flex-wrap': 'nowrap' } }, input(v, 'date', { type: 'date', change: ch, 'aria-label': 'Datum' }), input(v, 'time', { type: 'time', change: ch, 'aria-label': 'Uhrzeit' }))), cBox && h('div.field', {}, h('span.lab', {}, 'Ansprechpartner'), cBox), vor?.from ? h('small.muted', {}, `${v.contactName} ist vom ${vor.from.replace(/^letzter /, 'letzten ').replace(/^letztes /, 'letzten ')} übernommen. Du kannst das ändern.`) : null, other, h('div.grid2', {}, field('Telefon', pf), field('E-Mail', ef)), otherT),
     sec('Ergebnis', choice('Ergebnis', Object.entries(RESULTS), v.result, x => { v.result = x; order.hidden = x !== 'bestellung'; ch(); }, { cls: 'four' }), order, h('div.row', { style: { gap: '32px' } }, toggle('Neukunde', v.isNew, set('isNew')), toggle('Demo gezeigt', v.demo, set('demo')))),
     sec('Auftrag und Angebot', h('div.grid2', {}, btn('Auftrag schreiben', 'plus', schreibe('auftrag')), btn('Angebot schreiben', 'plus', schreibe('angebot'))), belege().length ? dl : h('small.muted', {}, 'Deine Eingaben hier bleiben erhalten. Nach dem Speichern kommst du zurück zu diesem Bericht.')),
     sec('Infotext für den Tagesbericht', field('Steht wortwörtlich im Tagesbericht', note), h('details', { open: !!v.internalNote }, h('summary', { style: { padding: '10px 0', cursor: 'pointer' } }, 'Interne Notiz, die nie im Bericht steht'), input(v, 'internalNote', { rows: 3, change: ch, 'aria-label': 'Interne Notiz' }))),
     sec('Produkte und Menge', items, h('div', {}, btn('Produkt hinzufügen', 'plus', addItem))), sec('Fotos', ph, h('div', {}, btn('Foto aufnehmen oder auswählen', 'camera', photo))),
-    sec('Wiedervorlage', open.length ? h('div', {}, open.map(f => toggle(`Erledigt: ${fmt(f.date)} ${f.text || ''}`, doneF.has(f.id), x => { x ? doneF.add(f.id) : doneF.delete(f.id); ch(); }))) : null, fq, h('div.grid2', {}, field('Neue Wiedervorlage am', fd), field('Worum geht es?', input(fu, 'text', { change: ch })))),
+    merk.bottom, sec('Wiedervorlage', open.length ? h('div', {}, open.map(f => toggle(`Erledigt: ${fmt(f.date)} ${f.text || ''}`, doneF.has(f.id), x => { x ? doneF.add(f.id) : doneF.delete(f.id); ch(); }))) : null, fq, h('div.grid2', {}, field('Neue Wiedervorlage am', fd), field('Worum geht es?', input(fu, 'text', { change: ch })))),
     vid ? h('div', {}, btn('Bericht löschen', 'trash', async () => { if (await confirm('Bericht löschen?', 'Der Bericht und seine Fotos werden endgültig gelöscht.', 'Löschen', true)) { done = true; later.cancel(); await local.del(key); await purge([['visits', vid], ...filesOfVisit(v).map(f => ['files', f.id])]); go('/kunde/' + cid); } }, 'quiet danger')) : null,
     h('div.savebar', {}, btn('Verwerfen', '', discard), zu ? btn('Wieder öffnen', 'edit', () => save(false)) : btn('Zwischenspeichern', 'file', () => save(false)), zu ? btn('Änderungen speichern', 'check', () => save(true), 'primary big') : btn('Besuch abschließen', 'check', abschliessen, 'primary big')));
 }
-function productPicker() {
+export function productPicker() {
   const n = {}; for (const v of S.visits.values()) for (const i of v.items || []) if (i.productId) n[i.productId] = (n[i.productId] || 0) + 1;
   const all = [...S.products.values()].map(p => ({ p, s: norm([p.sku, p.name, p.group].join(' ')) + ' ' + String(p.sku).replace(/\D/g, '') })).sort((a, b) => (n[b.p.id] || 0) - (n[a.p.id] || 0) || cmp(a.p.name, b.p.name)); let typed = '';
   return dialog('Produkt auswählen', close => {

@@ -8,6 +8,7 @@ import { btn, field, input, choice, toggle, dialog, confirm, toast, progress, pi
 import { go, render } from './main.js';
 import { top } from './views.js';
 import { writeBox, readBox, saltOf, derive } from './backup.js';
+import { unionMerk } from './merken.js';
 import { geoText } from './geo.js';
 import { totals, money, docTitle, nextNo, storeDoc } from './orders.js';
 import { findDups } from './oldorders.js';
@@ -34,7 +35,7 @@ export function mergeRec(store, a, b) {
   }
   const r = { ...a, _f: { ...a._f }, _h: { ...a._h } }; let seen = false;
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (META.has(k)) continue; if (!(k in b)) continue; if (!(k in a)) { r[k] = b[k]; r._f[k] = b._f?.[k] || b.createdAt; if (b._h?.[k]) r._h[k] = b._h[k]; seen ||= b[k] !== '' && b[k] != null; continue; }
+    if (META.has(k)) continue; if (!(k in b)) continue; if (k === 'merk' && k in a) { r.merk = unionMerk(a.merk, b.merk); r._f.merk = Math.max(a._f?.merk || a.createdAt, b._f?.merk || b.createdAt); if (!same(r.merk, a.merk)) seen = true; continue; } if (!(k in a)) { r[k] = b[k]; r._f[k] = b._f?.[k] || b.createdAt; if (b._h?.[k]) r._h[k] = b._h[k]; seen ||= b[k] !== '' && b[k] != null; continue; }
     const ta = a._f?.[k] || a.createdAt, tb = b._f?.[k] || b.createdAt; if (ta === tb && same(a[k], b[k])) continue;
     const ea = ta > a.createdAt || a.createdAt !== b.createdAt, eb = tb > b.createdAt || a.createdAt !== b.createdAt, p = pickV(ta, a._h?.[k] || [], tb, b._h?.[k] || [], a[k], b[k]);
     if (p.both && ea && eb) con.push({ field: k, ours: a[k], theirs: b[k], win: p.win });

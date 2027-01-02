@@ -167,3 +167,6 @@ body.mitblatt main{margin-right:46vw}body.mitblatt .savebar{flex-wrap:wrap}
 .wahl[aria-pressed=true]{background:var(--hell);box-shadow:inset 0 0 0 2px var(--blau)}.wahl[aria-pressed=true] .haken{background:var(--blau);border-color:var(--blau);color:#fff}.wahl[aria-pressed=true] .haken .ic{visibility:visible}
 .bleibt{border:1px solid var(--rand);border-radius:10px;overflow:hidden}.ergebniskartei{border-top:1px solid var(--trenn);padding-top:12px}.ergebniskartei h3{margin:0;font-size:1.05rem}.ergebniskartei p{margin:2px 0;overflow-wrap:anywhere}.dfoot .btn:disabled{opacity:.5}
 .ergebniskartei .facts:empty{display:none}.ergebniskartei .facts{margin:0}
+/* Merkliste */
+.merkliste[hidden]{display:none}.merk{border:1px solid var(--rand);border-radius:8px;padding:10px 12px;display:grid;gap:8px}.merk small{display:block}.merk .row{gap:8px}.merkknopf{display:flex;flex:none}
+.merkhinweis{display:flex!important;align-items:center;gap:5px;color:var(--tb);font-weight:600;margin-top:3px}.merkhinweis .ic{width:1.15em;height:1.15em;flex:none}

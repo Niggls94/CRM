@@ -4,6 +4,7 @@ import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, vi
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, searchList, shareFile, confirm, dialog, toast, pick, viewPdf } from './ui.js';
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
+import { takeItem, merkDone } from './merken.js';
 import { sheetBtn, sheetPicker, showSheets } from './blatt.js';
 import { lastContact, contactWatcher, showKartei } from './besuch.js';
 import { orderHint } from './sync.js';
@@ -114,15 +115,15 @@ async function docForm(type, cid, id, visitId) {
   };
   const addItem = async () => {
     const p = await productPicker(); if (!p) return;
-    d.items.push({ productId: p.id || '', sku: p.sku || '', name: p.name, note: p.note || '', tiers: p.tiers || [], check: p.check || '', qty: 1, price: '', manual: !p.tiers?.length, disc: '', extra: '' });
-    drawItems(); ch(); setTimeout(() => items.lastElementChild?.querySelector('input').focus(), 80);
+    aufnehmen(p); drawItems(); ch(); setTimeout(() => items.lastElementChild?.querySelector('input').focus(), 80);
   };
+  const aufnehmen = p => d.items.push({ productId: p.id || '', sku: p.sku || '', name: p.name, note: p.note || '', tiers: p.tiers || [], check: p.check || '', qty: 1, price: '', manual: !p.tiers?.length, disc: '', extra: '' });
   const drawSig = () => sigBox.replaceChildren(d.signature ? h('div.stack', {}, h('img.sig', { src: d.signature, alt: 'Unterschrift des Kunden' }), h('div.row', {}, btn('Neu unterschreiben', 'edit', sign), btn('Unterschrift entfernen', 'trash', () => { d.signature = ''; dirty = true; drawSig(); later(); }, 'quiet danger'))) : h('div', {}, btn('Kunde unterschreibt', 'edit', sign, 'big')));
   async function sign() {
     if (!d.items.length) return toast('Bitte zuerst die Artikel eintragen.');
     const s = await signaturePad(`${money(totals(d).net)} € netto`); if (s) { d.signature = s; dirty = true; drawSig(); later(); }
   }
-  drawItems(); drawSig();
+  drawItems(); drawSig(); const gemerkt = !old && takeItem(cid, type); if (gemerkt && !d.items.some(i => gemerkt.id ? i.productId === gemerkt.id : i.name === gemerkt.name)) { aufnehmen(gemerkt); drawItems(); ch(); }
 
   const addrFields = (a) => [inp(a, 'name', 'Firma'), inp(a, 'name2', 'Zusatz'), inp(a, 'street', 'Straße'), h('div.grid2', {}, inp(a, 'zip', 'PLZ', { inputmode: 'numeric' }), inp(a, 'city', 'Ort'))];
   const problem = () => {
@@ -176,6 +177,7 @@ export async function storeDoc(d) {
   list.push(['files', { id: fileId, customerId: d.customerId, kind: d.type, date: d.date, orderNo: d.no || '', name: fileName(d), mime: 'application/pdf', size: data.length, thumb: '', docId: d.id }]);
   list.push(['documents', { ...d, fileId, visitId }]);
   if (d.type === 'auftrag' && +d.no >= (setting('nextOrderNo') || 350)) list.push(['settings', { id: 'nextOrderNo', value: +d.no + 1 }]);
+  const gezeigt = !old && merkDone(d.customerId, d.items, docTitle(d)); if (gezeigt) list.push(['customers', gezeigt]);
   await putAll(list, [{ id: fileId, data: data.buffer }]);
   if (old?.fileId && S.files.has(old.fileId)) await purge([['files', old.fileId]]);
 }
