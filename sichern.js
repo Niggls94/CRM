@@ -37,7 +37,7 @@ async function dayPanel() {
   const s = await state(), ps = Object.values(await peers()), at = Math.max(0, ...ps.map(p => p.at)), alt = at && Math.floor((Date.now() - at) / 864e5), dr = (await local.drafts()).length;
   return h('section.panel.stack.tagsichern', { class: s.c }, h('div.row.between', {}, h('span.sicherstand', {}, icon(s.c === 'faellig' ? 'bell' : 'check'), h('span', {}, h('b', {}, s.text), s.sub ? h('small.muted', {}, s.sub) : null, s.fremd ? h('small.muted', { style: { display: 'block' } }, s.fremd) : null)), btn('Tag sichern', 'lock', () => saveDay(), s.c === 'gut' ? 'big' : 'primary big')),
     dr ? h('small.muted', {}, 'Angefangene Berichte und Belege kommen erst mit, wenn du sie speicherst.') : null,
-    h('div.row', { style: { gap: 0 } }, ps.length ? btn(alt > 9 ? `Andere Geräte einlesen, zuletzt vor ${alt} Tagen` : 'Stand anderer Geräte einlesen', 'file', () => go('/abgleich'), 'quiet') : null, btn('So geht es', 'eye', () => go('/sichern'), 'quiet')));
+    h('div.row', { style: { gap: 0 } }, ps.length ? btn(alt > 9 ? `Stand von PC, iPad oder iPhone holen, zuletzt vor ${alt} Tagen` : 'Stand von PC, iPad oder iPhone holen', 'file', () => go('/abgleich'), 'quiet') : null, btn('So geht es', 'eye', () => go('/sichern'), 'quiet')));
 }
 /** Abends, wenn alles abgeschlossen ist, einmal am Tag von selbst anbieten. Die Datei entsteht, während die Frage offen ist, dann genügt ein Tipp. */
 export async function offerDay() {
