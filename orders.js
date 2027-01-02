@@ -4,6 +4,7 @@ import { S, put, putAll, purge, local, blob, setting, setSetting, contactsOf, vi
 import { btn, act, field, input, choice, select, toggle, empty, customerPicker, searchList, shareFile, confirm, dialog, toast, pick, viewPdf } from './ui.js';
 import { go, render, onLeave } from './main.js';
 import { top } from './views.js';
+import { viaPanel, VIA } from './einnahmen.js';
 import { takeItem, merkDone } from './merken.js';
 import { sheetBtn, sheetPicker, showSheets } from './blatt.js';
 import { lastContact, contactWatcher, showKartei } from './besuch.js';
@@ -32,13 +33,13 @@ const priceOf = it => it.manual ? dec(it.price) : tierPrice(it.tiers, it.qty);
 const discOf = s => Math.min(100, dec(s) || 0);
 export function totals(d) {
   const lines = d.items.map(it => { const p = priceOf(it), rab = discOf(it.disc); return { ...it, unitPrice: p, rab, net: p == null ? null : r2(it.qty * p * (1 - rab / 100)) }; });
-  const sub = r2(lines.reduce((a, l) => a + (l.net || 0), 0)), rab = discOf(d.disc), off = r2(sub * rab / 100), net = r2(sub - off);
+  const sub = r2(lines.reduce((a, l) => a + (l.net || 0), 0)), rab = discOf(d.disc), off = r2(sub * rab / 100), net = d.fixNet != null ? d.fixNet : r2(sub - off);
   const frei = d.delivery === 'frei' || (d.delivery !== 'unfrei' && net >= FREI_AB);
   return { lines, sub, rab, off, net, frei };
 }
 const docs = () => [...S.documents.values()];
 export const docsOf = cid => documentsOf(cid).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-export const docTitle = d => d.type === 'auftrag' ? `Auftrag ${d.no || d.ref || 'ohne Nummer'}` : ['Angebot', d.ref].filter(Boolean).join(' ');
+export const docTitle = d => d.type === 'auftrag' ? d.via === 'zentrale' && !d.no ? ['Nachbestellung', d.ref].filter(Boolean).join(' ') : `Auftrag ${d.no || d.ref || 'ohne Nummer'}` : ['Angebot', d.ref].filter(Boolean).join(' ');
 /** Eingelesene Altbelege zählen nur mit, wenn ihre Nummer zur laufenden Reihe passt. */
 export const nextNo = () => Math.max(setting('nextOrderNo') || 350, ...docs().filter(d => d.type === 'auftrag' && (!d.imported || +d.no < (setting('nextOrderNo') || 350) + 500)).map(d => (parseInt(d.no) || 0) + 1));
 const addrOf = c => ({
@@ -49,7 +50,7 @@ const sameAddr = (a, b) => ['name', 'name2', 'street', 'zip', 'city'].every(k =>
 
 export const docRow = (d, withName) => {
   const c = S.customers.get(d.customerId);
-  return h('a.line', { href: '#/beleg/' + d.id }, h('span', {}, h('b', {}, docTitle(d), withName ? ', ' + (c?.name || '') : ''), h('small.muted', {}, [fmt(d.date), plural(d.items.length, 'Position', 'Positionen'), d.signature && 'unterschrieben'].filter(Boolean).join(', '))), h('span.state', {}, money(totals(d).net) + ' €'));
+  return h('a.line', { href: '#/beleg/' + d.id }, h('span', {}, h('b', {}, docTitle(d), withName ? ', ' + (c?.name || '') : ''), h('small.muted', {}, [fmt(d.date), d.items.length > 0 && plural(d.items.length, 'Position', 'Positionen'), d.via === 'zentrale' && 'über Zentrale', d.signature && 'unterschrieben'].filter(Boolean).join(', '))), h('span.state', {}, money(totals(d).net) + ' €'));
 };
 
 /* ---------- Liste ---------- */
@@ -60,7 +61,7 @@ export async function documents() {
     if (r.length) list.replaceChildren(...r.map(d => docRow(d, true))); else list.replaceChildren(empty('Noch nichts erfasst.'));
   }; draw();
   return h('div.stack', {}, top('Angebote und Aufträge', '/mehr'),
-    h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/kunde/auftrag'), 'primary big'), btn('Neues Angebot', 'plus', () => go('/beleg/kunde/angebot'), 'big')), h('div', {}, btn('Alte Belege einlesen', 'file', () => go('/altbelege'))),
+    h('div.grid2', {}, btn('Neuer Auftrag', 'plus', () => go('/beleg/kunde/auftrag'), 'primary big'), btn('Neues Angebot', 'plus', () => go('/beleg/kunde/angebot'), 'big')), h('div.row', {}, btn('Nachbestellung eintragen', 'file', () => go('/nachbestellung')), btn('Alte Belege einlesen', 'file', () => go('/altbelege'))),
     choice('Art', [['', 'Alle'], ['auftrag', 'Aufträge'], ['angebot', 'Angebote']], lf, v => { lf = v; draw(); }), list);
 }
 export async function chooseDocCustomer(type) {
@@ -73,10 +74,10 @@ export const editDoc = id => S.documents.get(id)?.imported ? oldDoc(S.documents.
 /** Eingelesener Altbeleg: Das Original-PDF bleibt unverändert, deshalb nur ansehen, teilen oder löschen. */
 async function oldDoc(d) {
   const c = S.customers.get(d.customerId), t = totals(d), box = h('div.viewer'), data = d.fileId && await blob(d.fileId);
-  setTimeout(() => data ? viewPdf(data, box).catch(() => { box.textContent = 'Die Vorschau klappt auf diesem Gerät nicht.'; }) : box.replaceChildren('Der Inhalt dieser Datei fehlt auf diesem Gerät.'), 40);
-  return h('div.stack', {}, top(`${docTitle(d)}, ${c?.name || ''}`, '/kunde/' + d.customerId), h('p.muted', {}, `Eingelesener Beleg vom ${fmt(d.date)}. Das Original bleibt unverändert.`),
-    h('section.panel', {}, h('h2', {}, 'Artikel'), t.lines.length ? t.lines.map(l => h('div.item', {}, h('span', {}, h('b', {}, `${l.qty} × ${l.name}`), h('small.muted', {}, [l.sku, l.extra, `je ${unit(l.unitPrice || 0)} €`].filter(Boolean).join(', '))), h('b', {}, money(l.net || 0) + ' €'))) : h('p.muted', {}, 'Keine Artikel erkannt.'), t.lines.length ? h('div.row.between', { style: { 'margin-top': '10px' } }, h('b', {}, 'Gesamt netto'), h('b', {}, money(t.net) + ' €')) : null),
-    h('section.panel', {}, box), h('div.row', {}, btn('PDF teilen', 'share', () => shareDoc(d), 'primary'), btn('Beleg löschen', 'trash', async () => { if (await confirm(`${docTitle(d)} löschen?`, 'Der Beleg und sein PDF werden endgültig gelöscht. Der Kunde bleibt.', 'Löschen', true)) { await removeDoc(d); go('/kunde/' + d.customerId); } }, 'quiet danger')));
+  if (d.fileId) setTimeout(() => data ? viewPdf(data, box).catch(() => { box.textContent = 'Die Vorschau klappt auf diesem Gerät nicht.'; }) : box.replaceChildren('Der Inhalt dieser Datei fehlt auf diesem Gerät.'), 40);
+  return h('div.stack', {}, top(`${docTitle(d)}, ${c?.name || ''}`, '/kunde/' + d.customerId), h('p.muted', {}, d.fileId ? `Eingelesener Beleg vom ${fmt(d.date)}. Das Original bleibt unverändert.` : `Von Hand eingetragen, ${fmt(d.date)}`),
+    h('section.panel', {}, h('h2', {}, d.fixNet != null ? `Netto ${money(t.net)} €` : 'Artikel'), t.lines.length ? t.lines.map(l => h('div.item', {}, h('span', {}, h('b', {}, `${l.qty} × ${l.name}`), h('small.muted', {}, [l.sku, l.extra, `je ${unit(l.unitPrice || 0)} €`].filter(Boolean).join(', '))), h('b', {}, money(l.net || 0) + ' €'))) : h('p.muted', {}, d.fileId ? 'Keine Artikel erkannt.' : 'Ohne Artikel eingetragen.'), t.lines.length ? h('div.row.between', { style: { 'margin-top': '10px' } }, h('b', {}, 'Gesamt netto'), h('b', {}, money(t.net) + ' €')) : null),
+    d.type === 'auftrag' ? viaPanel(d) : null, d.fileId ? h('section.panel', {}, box) : null, h('div.row', {}, d.fileId ? btn('PDF teilen', 'share', () => shareDoc(d), 'primary') : null, btn('Beleg löschen', 'trash', async () => { if (await confirm(`${docTitle(d)} löschen?`, 'Der Beleg und sein PDF werden endgültig gelöscht. Der Kunde bleibt.', 'Löschen', true)) { await removeDoc(d); go('/kunde/' + d.customerId); } }, 'quiet danger')));
 }
 async function docForm(type, cid, id, visitId) {
   const old = id && S.documents.get(id); if (old) { cid = old.customerId; type = old.type; }
@@ -142,7 +143,7 @@ async function docForm(type, cid, id, visitId) {
   const sec = (t, ...x) => h('section.panel.stack', {}, t && h('h2', {}, t), x);
   return h('div.stack', {}, top(`${old ? docTitle(old) : 'Neu: ' + TYPES[d.type]}, ${c.name}`, zurueck || '/kunde/' + cid, btn('Kartei ansehen', 'people', () => showKartei(cid))), zurueck ? h('p.muted', {}, 'Gehört zum Besuchsbericht. Nach dem Speichern geht es dort weiter.') : null,
     !setting('company') ? h('p.hinweis', {}, 'Die Firmendaten und das Logo fehlen noch. Lies unter "Mehr", "Produkte" zuerst die Katalogdatei ein.') : null,
-    sec('', h('div.grid2', {}, d.type === 'auftrag' ? inp(d, 'no', 'Auftragsnummer', { inputmode: 'numeric' }) : null, inp(d, 'date', 'Datum', { type: 'date' }), inp(d, 'custOrderNo', 'Kundenauftragsnummer')), d.type === 'auftrag' && !old ? await orderHint() : null),
+    sec('', h('div.grid2', {}, d.type === 'auftrag' ? inp(d, 'no', 'Auftragsnummer', { inputmode: 'numeric' }) : null, inp(d, 'date', 'Datum', { type: 'date' }), inp(d, 'custOrderNo', 'Kundenauftragsnummer')), d.type === 'auftrag' ? h('div.field', {}, h('span.lab', {}, 'Auftragsart, für deinen Umsatz'), choice('Auftragsart', Object.entries(VIA), d.via || 'direkt', v => { d.via = v; dirty = true; later(); })) : null, d.type === 'auftrag' && !old ? await orderHint() : null),
     h('h2', {}, 'Artikel'), items, h('div.grid2', {}, btn('Artikel hinzufügen', 'plus', addItem, 'big'), btn('Datenblatt zeigen', 'eye', async () => { const f = await sheetPicker(); if (f) showSheets([f]); }, 'big')),
     sec('Summe', inp(d, 'disc', 'Rabatt auf die Gesamtsumme in %', { inputmode: 'decimal' }), h('div.field', {}, h('span.lab', {}, 'Lieferung'), choice('Lieferung', [['auto', `Automatisch (ab ${FREI_AB} € frei Haus)`], ['unfrei', 'Unfrei ab Werk'], ['frei', 'Frei Haus']], d.delivery, v => { d.delivery = v; ch(); })), sum),
     sec('Ansprechpartner', ks.length > 1 ? select([['', 'Ansprechpartner wählen'], ...ks.map(k => [k.id, k.name])], ks.find(k => k.name === d.contactName)?.id || '', v => { const k = S.contacts.get(v); if (!k) return; d.contactName = k.name; d.phone = k.phone || k.mobile || c.phone || ''; d.email = k.email || c.email || ''; ch(); persist().then(() => render(true)); }, 'Ansprechpartner') : null, h('div.grid2', {}, inp(d, 'contactName', 'Z. Hd. von'), inp(d, 'phone', 'Telefon', { type: 'tel', onchange: e => watch.changed('phone', e.target.value) }), inp(d, 'email', 'E-Mail', { type: 'email', onchange: e => watch.changed('email', e.target.value) }))),

@@ -87,7 +87,7 @@ export function findCustomer(e) {
   }
   return out.sort((a, b) => b.s - a.s).slice(0, 4);
 }
-const judge = e => { e.hits = findCustomer(e); const [a, b] = e.hits; e.sure = !!a && a.s >= 60 && (!b || a.s - b.s >= 25); e.act = e.sure ? a.c.id : a || !(e.adr.name && (e.adr.zip || e.adr.city)) ? '' : 'neu'; };
+export const judge = e => { e.hits = findCustomer(e); const [a, b] = e.hits; e.sure = !!a && a.s >= 60 && (!b || a.s - b.s >= 25); e.act = e.sure ? a.c.id : a || !(e.adr.name && (e.adr.zip || e.adr.city)) ? '' : 'neu'; };
 
 /* ---------- Oberfläche ---------- */
 export async function mailsView() {

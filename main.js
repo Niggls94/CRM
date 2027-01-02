@@ -12,6 +12,8 @@ import * as O from './orders.js';
 import * as T from './tours.js';
 import { planList, planPage } from './planen.js';
 import { oldOrders, duplicates } from './oldorders.js';
+import { incomeView, reorderView } from './einnahmen.js';
+import { callView } from './anrufliste.js';
 import { zipView } from './plz.js';
 import { syncView } from './sync.js';
 import { mailsView } from './mails.js';
@@ -23,12 +25,12 @@ const routes = [
   [/^\/bericht\/(tag|woche)(?:\/([\d-]{10}))?$/, (k, d) => B.report(k, d || today())],
   [/^\/belege$/, O.documents], [/^\/beleg\/kunde\/(auftrag|angebot)$/, O.chooseDocCustomer], [/^\/beleg\/neu\/(auftrag|angebot)\/([\w-]+)(?:\/besuch\/([\w-]+))?$/, O.newDoc], [/^\/beleg\/([\w-]+)$/, O.editDoc],
   [/^\/top$/, topView], [/^\/sichern$/, guideView], [/^\/datenblaetter$/, sheetsView], [/^\/planen$/, planList], [/^\/planen\/([\w-]+)$/, planPage],
-  [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/plz$/, zipView], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
+  [/^\/altbelege$/, oldOrders], [/^\/dubletten$/, duplicates], [/^\/plz$/, zipView], [/^\/umsatz$/, incomeView], [/^\/nachbestellung(?:\/([\w-]+))?$/, reorderView], [/^\/anrufliste$/, callView], [/^\/abgleich$/, syncView], [/^\/mails$/, mailsView],
   [/^\/karte$/, () => T.mapPage()], [/^\/karte\/(kunde|setzen)\/([\w-]+)$/, T.mapPage], [/^\/ortung$/, T.geoSetup], [/^\/tour\/([\d-]{10})$/, T.tourPage], [/^\/kalender(?:\/(woche|monat)(?:\/([\d-]{10}))?)?$/, T.calendar], [/^\/hotelwoche\/([\d-]{10})$/, T.hotelWeek],
   [/^\/produkte$/, V.products], [/^\/produkt\/(neu|[\w-]+)$/, V.product], [/^\/gebiete$/, V.territoriesView], [/^\/gebiete\/vorschlaege$/, V.suggestions], [/^\/gebiete\/pruefen$/, V.checkTerr],
   [/^\/mehr$/, A.more], [/^\/sicherung$/, A.backupView], [/^\/uebergabe$/, A.handover], [/^\/einstellungen$/, A.settings], [/^\/import$/, importView]
 ];
-const NAV = [['/heute', 'home', 'Heute'], ['/kunden', 'people', 'Kunden'], ['/karte', 'map', 'Karte'], ['/kalender', 'cal', 'Kalender'], ['/bericht/tag', 'report', 'Berichte'], ['/mehr', 'more', 'Mehr'], ['/besuch', 'plus', 'Besuch']];
+const NAV = [['/heute', 'home', 'Heute'], ['/kunden', 'people', 'Kunden'], ['/karte', 'map', 'Karte'], ['/kalender', 'cal', 'Kalender'], ['/bericht/tag', 'report', 'Berichte'], ['/umsatz', 'umsatz', 'Umsatz'], ['/mehr', 'more', 'Mehr'], ['/besuch', 'plus', 'Besuch']];
 const scroll = new Map(); let cur = '', unlocked = false, leaving = null, seq = 0;
 
 export const go = p => { if (location.hash === '#' + p) render(); else location.hash = p; };
@@ -42,9 +44,9 @@ export async function render(keep) {
   let el; try { el = await r[1](...r[0].slice(1)); } catch (e) { fail(e); el = h('div.panel', {}, h('h2', {}, 'Diese Seite lässt sich nicht anzeigen'), h('p', {}, e.message)); }
   if (my !== seq || !unlocked) return;
   const y = keep ? scrollY : scroll.get(path) || 0; cur = path;
-  const sec = ['/kunde', '/gebiet', '/top'].some(x => path.startsWith(x)) ? (path.startsWith('/gebiet') ? '/mehr' : '/kunden') : path.startsWith('/bericht') ? '/bericht/tag' : path.startsWith('/besuch') ? '/besuch' : path.startsWith('/beleg') ? '/kunden' : /^\/(karte|ortung)/.test(path) ? '/karte' : /^\/(kalender|tour|hotelwoche|planen)/.test(path) ? '/kalender' : path === '/heute' ? path : '/mehr';
+  const sec = ['/kunde', '/gebiet', '/top'].some(x => path.startsWith(x)) ? (path.startsWith('/gebiet') ? '/mehr' : '/kunden') : path.startsWith('/bericht') ? '/bericht/tag' : path.startsWith('/besuch') ? '/besuch' : path.startsWith('/beleg') ? '/kunden' : /^\/(karte|ortung)/.test(path) ? '/karte' : /^\/(kalender|tour|hotelwoche|planen)/.test(path) ? '/kalender' : path === '/heute' ? path : /^\/(umsatz|nachbestellung)/.test(path) ? '/umsatz' : '/mehr';
   const main = h('main', { tabindex: -1 }, el);
-  $('#app').replaceChildren(h('nav', { 'aria-label': 'Hauptmenü' }, NAV.map(([p, i, t]) => h('a', { href: '#' + p, class: p === '/besuch' ? 'neu' : '', 'aria-current': sec === p ? 'page' : null }, icon(i), t))), main);
+  $('#app').replaceChildren(h('nav', { 'aria-label': 'Hauptmenü' }, NAV.map(([p, i, t]) => h('a', { href: '#' + p, class: p === '/besuch' ? 'neu' : p === '/umsatz' ? 'nurbreit' : '', 'aria-current': sec === p ? 'page' : null }, icon(i), t))), main);
   scrollTo(0, y); if (!keep) main.focus({ preventScroll: true });
 }
 /** Seiten mit Eingaben melden hier, was beim Verlassen gesichert werden soll. */

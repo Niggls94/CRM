@@ -28,7 +28,7 @@ const sig = c => [c.street, [c.zip, c.city].filter(Boolean).join(' ')].filter(Bo
 const telKey = s => s.replace(/\D/g, '').replace(/^(0049|49)?0?/, '') || s, parts = (...v) => v.flatMap(x => String(x || '').split(/[,;]/)).map(x => x.trim()).filter(Boolean);
 const uniq = (l, key) => { const o = []; for (const v of l) if (!o.some(x => key(x) === key(v))) o.push(v); return o; };
 const TEXT = { name: 'Firma', name2: 'Zusatz', number: 'Kundennummer', formerAD: 'Ehemaliger AD', klass: 'Klasse', visitHint: 'Besuchshinweis', rhythmWeeks: 'Besuchsrhythmus in Wochen', visitMode: 'Besuchsart' };
-const OWN = new Set(['id', '_f', '_h', 'createdAt', 'updatedAt', 'dev', 'demo', 'importId', 'geo', 'merk', 'inactive', 'notes', 'history', 'lastAct', 'lastVisitImport', 'territoryId', 'terrAuto', 'phone', 'phoneMore', 'email', 'emailMore', 'street', 'zip', 'city', 'shipName', 'shipStreet', 'shipZip', 'shipCity', ...Object.keys(TEXT)]);
+const OWN = new Set(['id', '_f', '_h', 'createdAt', 'updatedAt', 'dev', 'demo', 'importId', 'geo', 'merk', 'inactive', 'notes', 'history', 'lastAct', 'lastVisitImport', 'callAt', 'territoryId', 'terrAuto', 'phone', 'phoneMore', 'email', 'emailMore', 'street', 'zip', 'city', 'shipName', 'shipStreet', 'shipZip', 'shipCity', ...Object.keys(TEXT)]);
 const anrede = s => /^\s*(herrn?|hr\.?)\s/i.test(s || '') ? 'Herr' : /^\s*(frau|fr\.?)\s/i.test(s || '') ? 'Frau' : '';
 /** Dieselbe Person nur, wenn die Anrede nicht widerspricht. Bei "Frau Meier" und "Birgit Meier" müssen auch Telefon oder E-Mail passen. */
 function sameContact(x, k) {
@@ -52,7 +52,7 @@ export function planMerge(keepId, dropIds) {
     if (!shipSig(c)) Object.assign(up, { shipName: b.shipName || '', shipStreet: b.shipStreet || '', shipZip: b.shipZip || '', shipCity: b.shipCity || '' }); else if (shipSig(b) && norm(shipSig(c)) !== norm(shipSig(b))) rest.push('Lieferadresse: ' + shipSig(b));
     for (const k in TEXT) if (b[k]) { if (!c[k]) up[k] = b[k]; else if (norm(c[k]) !== norm(b[k])) rest.push(`${TEXT[k]}: ${k === 'visitMode' ? VISIT_MODES[b[k]] || b[k] : b[k]}`); }
     if (T(b.territoryId)) { if (!T(c.territoryId) || (c.terrAuto && !b.terrAuto)) { up.territoryId = b.territoryId; up.terrAuto = !!b.terrAuto; } else if (b.territoryId !== c.territoryId && !b.terrAuto) rest.push('Gebiet: ' + T(b.territoryId)); else if (b.territoryId === c.territoryId && !b.terrAuto) up.terrAuto = false; }
-    for (const k of ['lastVisitImport', 'lastAct']) if ((b[k] || '') > (c[k] || '')) up[k] = b[k];
+    for (const k of ['lastVisitImport', 'lastAct', 'callAt']) if ((b[k] || '') > (c[k] || '')) up[k] = b[k];
     if (!b.inactive !== !c.inactive) { rest.push(`${b.name} war als ${b.inactive ? 'inaktiv' : 'aktiv'} geführt`); up.inactive = false; }
     for (const [k, m, key] of [['phone', 'phoneMore', telKey], ['email', 'emailMore', s => s.toLowerCase()]]) { const l = uniq(parts(c[k], c[m], b[k], b[m]), key); up[k] = l[0] || ''; up[m] = l.slice(1).join(', '); }
     if (b.merk?.length) up.merk = joinMerk(c.merk, b.merk);
